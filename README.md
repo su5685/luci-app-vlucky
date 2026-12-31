@@ -19,16 +19,18 @@
 
 - **包格式**：`.apk`（OpenWrt 25.12 及以上，或采用 apk 的第三方固件如 PonWrt）。24.10 及更旧版本使用 `opkg` / `.ipk`，不适用本包。
 - **LuCI 运行依赖**：仅 `luci-base`（25.12 的 `luci-base` 基于 ucode，自带 `ucode`、`rpcd-mod-ucode`、`rpcd-mod-file` 等核心组件）。
-- **业务依赖（与原脚本一致，按模块拆开）**：
+- **业务依赖（与原脚本一致）**：
 
 | 包 | 依赖 | 说明 |
 | --- | --- | --- |
-| `luci-app-vlucky-base` | `luci-base` | 公共 UCI 配置、菜单、ACL、ucode RPC、公共 JS |
+| `luci-app-vlucky` | `luci-base`、`curl`、`openssl-util`、`ip`、`firewall4`、`kmod-nft-connlimit`、`socat`、`etherwake` | **完整单包（推荐）**，一次下载一次安装，全部依赖由 apk 从固件软件源自动解析 |
+| `luci-app-vlucky-base` | `luci-base` | 按需拆包：公共 UCI 配置、菜单、ACL、ucode RPC、公共 JS |
 | `luci-app-vlucky-ddns` | `+base`、`curl`、`openssl-util`、`ip` | `ip` 为虚拟依赖，`ip-tiny` 或 `ip-full` 任一均可，避免冲突 |
 | `luci-app-vlucky-connlimit` | `+base`、`firewall4`、`kmod-nft-connlimit` | fw4 连接数限制 |
 | `luci-app-vlucky-forward` | `+base`、`socat`、`firewall4` | socat 转发与 fw4 放行 |
 | `luci-app-vlucky-wol` | `+base`、`etherwake` | 定时与立即唤醒 |
-| `luci-app-vlucky` | 上述四个模块包 | 元包，装一个即包含全部功能 |
+
+> 完整单包与拆分包**二选一**，不要同时安装（两者包含相同文件，会冲突）。拆分包仅存在于本仓库 Release，不在路由器官方源中，因此按需安装时需把 `base` 与所需模块包一起下载到 `/tmp` 再交给 `apk add`。
 
 - **不再包含**：`luci-compat`、`luci-mod-admin-full`、`ca-certificates`、Lua 控制器与 `.htm` 模板。HTTPS 证书由 `libcurl` 自带的 `ca-bundle` 提供。
 - **定时任务**：由 busybox 内置 crond 执行（`/etc/init.d/cron`）。
@@ -55,18 +57,19 @@ make package/luci-app-vlucky/compile
 
 ## 安装与使用
 
-**完整安装（推荐）**：
+**完整安装（推荐，一次下载、一条命令）**：
 
 ```sh
-apk add --allow-untrusted /tmp/luci-app-vlucky_1.0.0-r9_all.apk
+wget -O /tmp/luci-app-vlucky.apk https://github.com/su5685/luci-app-vlucky/releases/download/latest-apk/luci-app-vlucky_1.0.0-r10_all.apk
+apk add --allow-untrusted /tmp/luci-app-vlucky.apk
 ```
 
-**按需只装某几个模块**（例如只装 DDNS 与 WOL）：
+**按需只装某几个模块**（例如只装 DDNS 与 WOL；把需要的子包都下到 `/tmp` 再一次性安装）：
 
 ```sh
-apk add --allow-untrusted /tmp/luci-app-vlucky-base_1.0.0-r9_all.apk \
-  /tmp/luci-app-vlucky-ddns_1.0.0-r9_all.apk \
-  /tmp/luci-app-vlucky-wol_1.0.0-r9_all.apk
+apk add --allow-untrusted /tmp/luci-app-vlucky-base_1.0.0-r10_all.apk \
+  /tmp/luci-app-vlucky-ddns_1.0.0-r10_all.apk \
+  /tmp/luci-app-vlucky-wol_1.0.0-r10_all.apk
 ```
 
 菜单会根据已安装的模块自动显示对应页面（通过 `menu.d` 的 `depends.fs` 判断脚本是否存在）。若提示缺少依赖，先执行 `apk update`；若提示 `kmod-nft-connlimit` 不存在，说明该固件内核未开启对应选项或软件源不完整。
@@ -94,7 +97,7 @@ apk add --allow-untrusted /tmp/luci-app-vlucky-base_1.0.0-r9_all.apk \
 - **配置段**：DDNS 保存只改 `general`/`record`；Connlimit 只改 `connlimit`；Forward 只重建 `forward`；WOL 只重建 `wol`。DDNS 定时运行时对 UCI 只读。
 - **定时任务**：DDNS 与 WOL 分别写入 `/etc/crontabs/vlucky` 和 `/etc/crontabs/vlucky-wol`。OpenWrt 的 `crond -c /etc/crontabs` 会扫描目录下全部文件，两者共存且都不会污染 root 的 crontab。保存任一模块重启 cron 时，另一份 crontab 仍会被读取。
 - **防火墙规则**：Connlimit 生成 `chain connlimit_forward`（hook forward，priority 1），Forward 生成 `chain vlucky_forward_input`（hook input，priority -1），链名、hook、优先级均不同，由 fw4 同时 include，互不覆盖；两者都带 `fw4 check` 失败自动回滚。
-- **进程与启动**：`/etc/init.d/vlucky`（START=95，管 DDNS cron）与 `/etc/init.d/vlucky-forward`（START=96，procd 管 socat）是不同服务；对应子包 `postinst` 自动 enable forward 服务并生成 WOL 默认定时规则。
+- **进程与启动**：`/etc/init.d/vlucky`（START=95，管 DDNS cron）与 `/etc/init.d/vlucky-forward`（START=96，procd 管 socat）是不同服务；`postinst` 自动 enable 这两个服务并生成 WOL 默认定时规则。
 - **RPC 后端**：所有模块共用 `/usr/share/rpcd/ucode/vlucky` 一个 ucode 插件、一个 ACL 组 `luci-app-vlucky`，各方法彼此独立，无全局可变状态（每次调用重新加载 UCI cursor）。`luci-app-vlucky-base` 的 `postinst` 会自动 `/etc/init.d/rpcd reload`，无需重启路由器即可注册新的 ubus 对象与 ACL。
 - **唯一边界情况**：UCI 提交是「整份配置读进内存再写回」，若在**同一瞬间**分别在两个页面点保存，后提交的进程可能覆盖先提交的段改动。人工逐页操作不会触发；如需规避，避免并发保存即可。
 

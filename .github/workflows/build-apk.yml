@@ -109,14 +109,19 @@ jobs:
           body: |
             OpenWrt 25.12+ `.apk` packages (`PKGARCH:=all`), native JS + ucode LuCI, **no `luci-compat` / no Lua**.
 
-            **推荐完整安装**：`luci-app-vlucky_1.0.0-r9_all.apk`（元包，自动拉起 4 个模块）
+            **推荐完整安装（单包一次装齐，依赖自动从固件源解析）**：
+            `luci-app-vlucky_1.0.0-r10_all.apk`
 
-            也可按需单独安装子包：
+            ```sh
+            apk add --allow-untrusted /tmp/luci-app-vlucky_1.0.0-r10_all.apk
+            ```
+
+            也可选择拆分包按需安装（与上面的完整单包二选一，不要同时装）：
             - `luci-app-vlucky-base`（公共配置 + ucode RPC）
             - `luci-app-vlucky-ddns`（curl + openssl-util + ip）
             - `luci-app-vlucky-connlimit`（firewall4 + kmod-nft-connlimit）
             - `luci-app-vlucky-forward`（socat + firewall4）
             - `luci-app-vlucky-wol`（etherwake）
 
-            安装：`apk add --allow-untrusted /tmp/luci-app-vlucky_1.0.0-r9_all.apk`
+            按需安装时把 base + 所需模块包一起下载到 `/tmp`，再执行 `apk add --allow-untrusted /tmp/luci-app-vlucky-*.apk`。
           files: /tmp/luci-app-vlucky*_all.apk

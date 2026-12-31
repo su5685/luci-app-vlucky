@@ -2,12 +2,33 @@
   "luci-app-vlucky": {
     "description": "Vlucky all modules: Aliyun IPv6 DDNS, fw4 UDP Connlimit, socat IPv6 Port Forward, Wake on LAN (25.12+ native JS/ucode)",
     "depends": [
-      "luci-app-vlucky-ddns",
-      "luci-app-vlucky-connlimit",
-      "luci-app-vlucky-forward",
-      "luci-app-vlucky-wol"
+      "luci-base",
+      "curl",
+      "openssl-util",
+      "ip",
+      "firewall4",
+      "kmod-nft-connlimit",
+      "socat",
+      "etherwake"
     ],
-    "files": []
+    "files": [
+      "etc/config/vlucky",
+      "etc/init.d/vlucky",
+      "etc/init.d/vlucky-forward",
+      "usr/bin/vlucky-ddns",
+      "usr/bin/vlucky-connlimit",
+      "usr/bin/vlucky-forward",
+      "usr/bin/vlucky-wol",
+      "usr/share/luci/menu.d/luci-app-vlucky.json",
+      "usr/share/rpcd/acl.d/luci-app-vlucky.json",
+      "usr/share/rpcd/ucode/vlucky",
+      "www/luci-static/resources/view/vlucky/common.js",
+      "www/luci-static/resources/view/vlucky/ddns.js",
+      "www/luci-static/resources/view/vlucky/connlimit.js",
+      "www/luci-static/resources/view/vlucky/forward.js",
+      "www/luci-static/resources/view/vlucky/wol.js"
+    ],
+    "postinstall": "/etc/init.d/rpcd reload >/dev/null 2>&1\n/etc/init.d/vlucky enable >/dev/null 2>&1\n/etc/init.d/vlucky-forward enable >/dev/null 2>&1\n/usr/bin/vlucky-wol apply >/dev/null 2>&1\nexit 0"
   },
   "luci-app-vlucky-base": {
     "description": "Vlucky common UCI config, LuCI menu, rpcd ACL and ucode RPC backend",
@@ -28,7 +49,8 @@
       "etc/init.d/vlucky",
       "usr/bin/vlucky-ddns",
       "www/luci-static/resources/view/vlucky/ddns.js"
-    ]
+    ],
+    "postinstall": "/etc/init.d/vlucky enable >/dev/null 2>&1\nexit 0"
   },
   "luci-app-vlucky-connlimit": {
     "description": "Vlucky fw4 UDP connection limit",
