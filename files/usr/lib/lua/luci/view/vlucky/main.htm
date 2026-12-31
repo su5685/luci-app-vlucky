@@ -51,6 +51,7 @@
 				</thead>
 				<tbody id="vlk-rows"></tbody>
 			</table>
+			<p class="vlk-hint" id="vlk-empty"><%= _("No records yet. Click Add record to create one.") %></p>
 			<div class="vlk-actions">
 				<button class="btn" id="vlk-add" type="button"><%= _("Add record") %></button>
 				<button class="btn cbi-button-action" id="vlk-save" type="button"><%= _("Save & apply") %></button>
@@ -109,6 +110,11 @@
 		document.getElementById('vlk-output').textContent = text;
 	}
 
+	function updateEmpty() {
+		var n = document.getElementById('vlk-rows').rows.length;
+		document.getElementById('vlk-empty').style.display = n ? 'none' : '';
+	}
+
 	function addRow(rec) {
 		rec = rec || { rr: '', interface: '', suffix: '', record_id: '', enabled: '1' };
 		var tr = document.createElement('tr');
@@ -147,10 +153,12 @@
 		del.textContent = 'X';
 		del.onclick = function () {
 			tr.remove();
+			updateEmpty();
 		};
 		cell(del);
 
 		document.getElementById('vlk-rows').appendChild(tr);
+		updateEmpty();
 	}
 
 	function readRows() {
@@ -227,6 +235,7 @@
 		if (!res.ok) return;
 		document.getElementById('vlk-rows').innerHTML = '';
 		(res.records || []).forEach(addRow);
+		updateEmpty();
 	});
 
 	get('interfaces').then(function (res) {
