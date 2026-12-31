@@ -66,9 +66,14 @@ return view.extend({
 			for (let s of (res.subnets || []))
 				addRow(s);
 			updateEmpty();
-			status.textContent = res.active
-				? '规则已生效：/etc/nftables.d/connlimit-rule.nft'
-				: '规则未生效（未开启限制或未设置网段）';
+			if (res.enabled !== '1')
+				status.textContent = '规则未生效：UDP 连接数限制已关闭。';
+			else if (!res.subnets || !res.subnets.length)
+				status.textContent = '规则未生效：已启用但未设置受限网段，请至少添加一个 IPv4 CIDR 网段。';
+			else if (res.active)
+				status.textContent = '规则已生效：/etc/nftables.d/connlimit-rule.nft';
+			else
+				status.textContent = '规则未生效：未找到规则文件，请点击「保存并生效」并检查 fw4 check 输出。';
 		}
 
 		function save() {
@@ -83,16 +88,21 @@ return view.extend({
 				vlk.message('连接数上限需在 1 到 100000 之间');
 				return;
 			}
+			if (enabled.checked && !subnets.length) {
+				vlk.message('请先添加至少一个受限网段（IPv4 CIDR），再保存并生效。');
+				return;
+			}
 
 			callSet(enabled.checked ? '1' : '0', String(n), subnets).then((res) => {
-				vlk.message((res && res.ok ? '已生效。\n' : '应用失败。\n') + ((res && res.message) || ''));
+				const msg = (res && res.message) || (res && res.ok ? '' : '无错误输出，请检查 /usr/bin/vlucky-connlimit 与 fw4 check');
+				vlk.message((res && res.ok ? '已生效。\n' : '应用失败。\n') + msg);
 				return callGet().then(apply);
 			}).catch((e) => vlk.message('请求错误：' + e));
 		}
 
 		root.appendChild(vlk.section('当前状态', [
 			status,
-			E('p', { 'class': 'vlk-hint' }, '需要 firewall4 和 kmod-nft-connlimit。仅限制 FORWARD 方向的 UDP 连接；LAN 访问路由器本机不受影响。')
+			E('p', { 'class': 'vlk-hint' }, '需要 firewall4 和 kmod-nft-connlimit，且必须至少配置一个受限网段。仅限制 FORWARD 方向的 UDP 连接；LAN 访问路由器本机不受影响。')
 		]));
 
 		root.appendChild(vlk.section('限制设置', [

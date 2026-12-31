@@ -311,9 +311,12 @@ const methods = {
 
 			u.commit('vlucky');
 			const res = run(`${shellquote(CONNLIMIT_SCRIPT)} apply 2>&1`);
+			const msg = trim(res.output);
 			return {
 				ok: res.code == 0,
-				message: trim(res.output),
+				message: (msg != '' || res.code == 0)
+					? msg
+					: '命令执行失败（退出码 ' + res.code + '），请检查 fw4 check 与 kmod-nft-connlimit',
 				enabled: enabled,
 				limit: '' + limit,
 				subnets: clean

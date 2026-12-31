@@ -65,10 +65,14 @@ apply() {
 		rm -f "$TARGET"
 	fi
 
-	if fw4 check >/dev/null 2>&1; then
+	if CHECK_OUT=$(fw4 check 2>&1); then
 		/etc/init.d/firewall restart >/dev/null 2>&1
 		rm -f "$BACKUP"
-		echo "connlimit applied (enabled=${enabled:-0}, limit=${limit}, subnets=$(echo $subnets | tr ' ' ','))"
+		if [ "$enabled" = "1" ] && [ -n "$subnets" ]; then
+			echo "connlimit applied (enabled=1, limit=${limit}, subnets=$(echo $subnets | tr ' ' ','))"
+		else
+			echo "connlimit disabled (enabled=${enabled:-0}, subnets=$(echo $subnets | tr ' ' ','))"
+		fi
 		return 0
 	else
 		if [ -f "$BACKUP" ]; then
@@ -78,6 +82,7 @@ apply() {
 		fi
 		/etc/init.d/firewall restart >/dev/null 2>&1
 		echo "fw4 check failed, rolled back"
+		echo "$CHECK_OUT" | head -n 20
 		return 1
 	fi
 }
