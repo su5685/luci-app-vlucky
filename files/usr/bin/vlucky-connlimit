@@ -87,10 +87,50 @@ apply() {
 	fi
 }
 
+valid_subnet() {
+	local s="$1" ip prefix
+	case "$s" in
+		*[!0-9./]*) return 1 ;;
+		*.*.*.*/*) ;;
+		*) return 1 ;;
+	esac
+	ip="${s%/*}"
+	prefix="${s##*/}"
+	[ "$prefix" -le 32 ] 2>/dev/null || return 1
+	local o
+	for o in $(echo "$ip" | tr '.' ' '); do
+		[ "$o" -le 255 ] 2>/dev/null || return 1
+	done
+	return 0
+}
+
+set_config() {
+	local enabled="$1" limit="$2"
+	shift 2
+
+	case "$limit" in
+		''|*[!0-9]*) limit=80 ;;
+	esac
+	[ "$limit" -ge 1 ] 2>/dev/null || limit=80
+	[ "$limit" -le 100000 ] 2>/dev/null || limit=100000
+	[ "$enabled" = "1" ] && enabled=1 || enabled=0
+
+	uci -q get vlucky.connlimit >/dev/null 2>&1 || uci -q set vlucky.connlimit=connlimit
+	uci -q set vlucky.connlimit.enabled="$enabled"
+	uci -q set vlucky.connlimit.limit="$limit"
+	uci -q delete vlucky.connlimit.subnet
+	for s in "$@"; do
+		valid_subnet "$s" && uci -q add_list vlucky.connlimit.subnet="$s"
+	done
+	uci -q commit vlucky
+	apply
+}
+
 case "$1" in
 	apply|"") apply ;;
+	set) shift; set_config "$@" ;;
 	*)
-		echo "Usage: $0 [apply]"
+		echo "Usage: $0 [apply|set <enabled> <limit> <cidr...>]"
 		exit 1
 		;;
 esac

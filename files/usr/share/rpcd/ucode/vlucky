@@ -341,19 +341,14 @@ const methods = {
 				}
 			}
 
-			if (!u.get('vlucky', 'connlimit'))
-				u.set('vlucky', 'connlimit', 'connlimit');
-
-			u.set('vlucky', 'connlimit', 'enabled', enabled);
-			u.set('vlucky', 'connlimit', 'limit', '' + limit);
-			u.delete('vlucky', 'connlimit', 'subnet');
+			/* 由 shell 脚本统一写 UCI 并 apply，避免 ucode uci.cursor 的 list/delete 行为差异 */
+			let cmd = `${shellquote(CONNLIMIT_SCRIPT)} set ${shellquote(enabled)} ${shellquote('' + limit)}`;
 			for (let cidr in clean)
-				u.list_append('vlucky', 'connlimit', 'subnet', cidr);
+				cmd += ' ' + shellquote(cidr);
 
-			u.commit('vlucky');
-			const saved = read_connlimit(u);
-			const res = run(`${shellquote(CONNLIMIT_SCRIPT)} apply 2>&1`);
+			const res = run(`${cmd} 2>&1`);
 			const msg = trim(res.output);
+			const saved = read_connlimit(load_uci());
 			return {
 				ok: res.code == 0,
 				message: (msg != '' || res.code == 0)

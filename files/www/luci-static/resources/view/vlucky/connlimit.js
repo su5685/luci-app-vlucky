@@ -94,6 +94,14 @@ return view.extend({
 			}
 
 			callSet(enabled.checked ? '1' : '0', String(n), subnets).then((res) => {
+				if (typeof res === 'number') {
+					const labels = {
+						2: '参数无效', 3: '后端方法不存在（请重启 rpcd）',
+						5: '后端无返回数据', 6: '权限不足', 9: '后端执行异常（请查看 logread -e rpcd）'
+					};
+					vlk.message('应用失败：RPC 状态码 ' + res + '（' + (labels[res] || '未知错误') + '）');
+					return callGet().then(apply);
+				}
 				const msg = (res && res.message) || (res && res.ok ? '' : '无错误输出，退出码 ' + (res && res.code));
 				let prefix = '应用失败。\n';
 				if (res && res.ok)
