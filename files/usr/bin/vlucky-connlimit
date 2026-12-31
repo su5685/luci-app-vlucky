@@ -69,9 +69,9 @@ apply() {
 		/etc/init.d/firewall restart >/dev/null 2>&1
 		rm -f "$BACKUP"
 		if [ "$enabled" = "1" ] && [ -n "$subnets" ]; then
-			echo "connlimit applied (enabled=1, limit=${limit}, subnets=$(echo $subnets | tr ' ' ','))"
+			echo "connlimit applied (limit=${limit}, subnets=$(echo $subnets | tr ' ' ','))"
 		else
-			echo "connlimit disabled (enabled=${enabled:-0}, subnets=$(echo $subnets | tr ' ' ','))"
+			echo "connlimit disabled, firewall restarted"
 		fi
 		return 0
 	else
@@ -104,33 +104,57 @@ valid_subnet() {
 	return 0
 }
 
+# set <limit> <cidr[,cidr...]> : 先删除旧网段与旧规则，再写入并应用新规则
 set_config() {
-	local enabled="$1" limit="$2"
-	shift 2
+	local lim="$1" csv="$2"
+	local s count=0
 
-	case "$limit" in
-		''|*[!0-9]*) limit=80 ;;
+	case "$lim" in
+		''|*[!0-9]*) echo "连接数上限无效：$lim"; return 1 ;;
 	esac
-	[ "$limit" -ge 1 ] 2>/dev/null || limit=80
-	[ "$limit" -le 100000 ] 2>/dev/null || limit=100000
-	[ "$enabled" = "1" ] && enabled=1 || enabled=0
+	[ "$lim" -ge 1 ] 2>/dev/null || { echo "连接数上限须 >= 1"; return 1; }
+	[ "$lim" -le 100000 ] 2>/dev/null || { echo "连接数上限须 <= 100000"; return 1; }
+
+	[ -n "$csv" ] || { echo "请先填写至少一个受限网段（IPv4 CIDR）"; return 1; }
+
+	for s in $(echo "$csv" | tr ',' ' '); do
+		valid_subnet "$s" || { echo "网段格式错误：$s"; return 1; }
+		count=$((count + 1))
+	done
 
 	uci -q get vlucky.connlimit >/dev/null 2>&1 || uci -q set vlucky.connlimit=connlimit
-	uci -q set vlucky.connlimit.enabled="$enabled"
-	uci -q set vlucky.connlimit.limit="$limit"
 	uci -q delete vlucky.connlimit.subnet
-	for s in "$@"; do
-		valid_subnet "$s" && uci -q add_list vlucky.connlimit.subnet="$s"
+	uci -q set vlucky.connlimit.enabled=1
+	uci -q set vlucky.connlimit.limit="$lim"
+	for s in $(echo "$csv" | tr ',' ' '); do
+		uci -q add_list vlucky.connlimit.subnet="$s"
 	done
 	uci -q commit vlucky
+
+	enabled=1
+	limit="$lim"
+	subnets=$(uci -q get vlucky.connlimit.subnet)
+	apply
+}
+
+# disable : 删除限制配置与规则文件，并重启防火墙
+disable_config() {
+	uci -q get vlucky.connlimit >/dev/null 2>&1 || uci -q set vlucky.connlimit=connlimit
+	uci -q set vlucky.connlimit.enabled=0
+	uci -q delete vlucky.connlimit.subnet
+	uci -q commit vlucky
+
+	enabled=0
+	subnets=''
 	apply
 }
 
 case "$1" in
 	apply|"") apply ;;
 	set) shift; set_config "$@" ;;
+	disable) disable_config ;;
 	*)
-		echo "Usage: $0 [apply|set <enabled> <limit> <cidr...>]"
+		echo "Usage: $0 [apply|set <limit> <cidr[,cidr...]>|disable]"
 		exit 1
 		;;
 esac

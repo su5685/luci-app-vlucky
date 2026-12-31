@@ -11,7 +11,7 @@
 | 模块 | 菜单 | 对应原脚本/命令 | 主要功能 |
 | --- | --- | --- | --- |
 | Aliyun IPv6 DDNS | 阿里云 IPv6 DDNS | `aliyun_ipv6_ddns.sh` | 阿里云 AAAA 记录更新；按接口取全球 IPv6、支持固定后缀；按分钟间隔定时更新 + 立即同步；下拉选择接口并显示实时 IPv6 |
-| UDP Connlimit | UDP 连接数限制 | `connlimit-rule.nft` | fw4/nftables 每源 IP UDP 并发连接数限制；可增删 IPv4 网段、设置上限、总开关，保存后自动生成 nft 规则并校验防火墙 |
+| UDP Connlimit | UDP 连接数限制 | `connlimit-rule.nft` | fw4/nftables 每源 IP UDP 并发连接数限制；可增删 IPv4 网段、设置上限，点「保存生效」先清旧规则再重新生成，点「关闭限制」删除规则并重启防火墙 |
 | Port Forward | 端口转发 | `socat TCP6-LISTEN:5555,... TCP4:192.168.10.225:3389` | IPv6 端口转发到内网 IPv4；TCP/UDP、可增删规则；procd 托管 socat 进程；自动增减 fw4 入站放行端口 |
 | Wake on LAN | 网络唤醒 | `50 8 * * * /usr/bin/etherwake -D -i br-lan B0:41:6F:0E:91:7B` | etherwake 网络唤醒；可增删设备、每台独立定时开关与 cron、单台/全部立即唤醒；默认预置上述 08:50 规则 |
 
@@ -60,16 +60,16 @@ make package/luci-app-vlucky/compile
 **完整安装（推荐，一次下载、一条命令）**：
 
 ```sh
-wget -O /tmp/luci-app-vlucky.apk https://github.com/su5685/luci-app-vlucky/releases/download/latest-apk/luci-app-vlucky_1.0.0-r16_all.apk
+wget -O /tmp/luci-app-vlucky.apk https://github.com/su5685/luci-app-vlucky/releases/download/latest-apk/luci-app-vlucky_1.0.0-r17_all.apk
 apk add --allow-untrusted /tmp/luci-app-vlucky.apk
 ```
 
 **按需只装某几个模块**（例如只装 DDNS 与 WOL；把需要的子包都下到 `/tmp` 再一次性安装）：
 
 ```sh
-apk add --allow-untrusted /tmp/luci-app-vlucky-base_1.0.0-r16_all.apk \
-  /tmp/luci-app-vlucky-ddns_1.0.0-r16_all.apk \
-  /tmp/luci-app-vlucky-wol_1.0.0-r16_all.apk
+apk add --allow-untrusted /tmp/luci-app-vlucky-base_1.0.0-r17_all.apk \
+  /tmp/luci-app-vlucky-ddns_1.0.0-r17_all.apk \
+  /tmp/luci-app-vlucky-wol_1.0.0-r17_all.apk
 ```
 
 菜单会根据已安装的模块自动显示对应页面（通过 `menu.d` 的 `depends.fs` 判断脚本是否存在）。若提示缺少依赖，先执行 `apk update`；若提示 `kmod-nft-connlimit` 不存在，说明该固件内核未开启对应选项或软件源不完整。
@@ -77,7 +77,7 @@ apk add --allow-untrusted /tmp/luci-app-vlucky-base_1.0.0-r16_all.apk \
 安装后在 LuCI **服务 → Vlucky** 下配置：
 
 - **阿里云 IPv6 DDNS**：填 AccessKey ID / Secret、域名，添加解析记录（主机记录 RR、来源接口、IPv6 后缀、阿里云记录 ID），设置定时开关与更新间隔（分钟）；点「立即同步」先保存再同步并查看执行结果。Secret 留空表示保持原值，仅保存在设备本地 UCI。
-- **UDP 连接数限制**：默认关闭且网段为空；勾选启用、设置每源 IP UDP 连接上限、添加 IPv4 CIDR 网段，点「保存并生效」。关闭时自动删除规则文件并重载防火墙。
+- **UDP 连接数限制**：默认无规则；设置每源 IP UDP 连接上限并添加 IPv4 CIDR 网段后点「保存生效」，会先删除原有网段与规则文件再按当前内容重新生成并重启防火墙；点「关闭限制」清除规则、清空网段并重启防火墙。
 - **端口转发**：添加监听端口、协议、目标 IPv4 与目标端口；保存后 socat 进程与防火墙放行规则同时生效，删除规则后对应端口自动不再放行。
 - **网络唤醒**：默认已有一条 `50 8 * * * /usr/bin/etherwake -D -i br-lan B0:41:6F:0E:91:7B`；可编辑/删除/新增设备，关闭某条的「定时」后仅保留手动唤醒；点「立即唤醒」或「立即唤醒全部」发送魔法包。
 
@@ -98,7 +98,7 @@ apk add --allow-untrusted /tmp/luci-app-vlucky-base_1.0.0-r16_all.apk \
 - **定时任务**：DDNS 与 WOL 分别写入 `/etc/crontabs/vlucky` 和 `/etc/crontabs/vlucky-wol`。OpenWrt 的 `crond -c /etc/crontabs` 会扫描目录下全部文件，两者共存且都不会污染 root 的 crontab。保存任一模块重启 cron 时，另一份 crontab 仍会被读取。
 - **防火墙规则**：Connlimit 生成 `chain connlimit_forward`（hook forward，priority 1），Forward 生成 `chain vlucky_forward_input`（hook input，priority -1），链名、hook、优先级均不同，由 fw4 同时 include，互不覆盖；两者都带 `fw4 check` 失败自动回滚。
 - **进程与启动**：`/etc/init.d/vlucky`（START=95，管 DDNS cron）与 `/etc/init.d/vlucky-forward`（START=96，procd 管 socat）是不同服务；`postinst` 自动 enable 这两个服务并生成 WOL 默认定时规则。
-- **RPC 后端**：所有模块共用 `/usr/share/rpcd/ucode/vlucky` 一个 ucode 插件、一个 ACL 组 `luci-app-vlucky`，各方法彼此独立，无全局可变状态（每次调用重新加载 UCI cursor）。`luci-app-vlucky-base` 的 `postinst` 会自动 `/etc/init.d/rpcd reload`，无需重启路由器即可注册新的 ubus 对象与 ACL。
+- **RPC 后端**：所有模块共用 `/usr/share/rpcd/ucode/vlucky` 一个 ucode 插件、一个 ACL 组 `luci-app-vlucky`，各方法彼此独立，无全局可变状态（每次调用重新加载 UCI cursor）。`luci-app-vlucky-base` 的 `postinst` 会自动 `/etc/init.d/rpcd restart`，无需重启路由器即可注册新的 ubus 对象与 ACL。
 - **唯一边界情况**：UCI 提交是「整份配置读进内存再写回」，若在**同一瞬间**分别在两个页面点保存，后提交的进程可能覆盖先提交的段改动。人工逐页操作不会触发；如需规避，避免并发保存即可。
 
 ## 源码结构

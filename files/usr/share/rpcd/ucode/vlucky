@@ -322,32 +322,27 @@ const methods = {
 	},
 
 	set_connlimit: {
-		args: { enabled: '', limit: '', subnets: [] },
+		args: { limit: '', subnets: '' },
 		call: function(request) {
 			const a = request.args ?? {};
-			const enabled = a.enabled == '1' ? '1' : '0';
-			let limit = +a.limit;
-			if (!limit || limit < 1 || limit > 100000)
-				limit = 80;
-
-			/* 所有 UCI 写入与校验都在 shell 脚本中完成，ucode 侧只拼命令并执行 */
-			let cmd = `${shellquote(CONNLIMIT_SCRIPT)} set ${shellquote(enabled)} ${shellquote('' + limit)}`;
-			for (let s in (a.subnets ?? [])) {
-				const cidr = trimstr(s);
-				if (cidr != '')
-					cmd += ' ' + shellquote(cidr);
-			}
-
-			const res = run(`${cmd} 2>&1`);
-			const msg = trim(res.output);
+			/* 全字符串参数：校验、UCI 覆写、规则生成与防火墙重启均在 shell 中完成 */
+			const cmd = `${shellquote(CONNLIMIT_SCRIPT)} set ${shellquote(trimstr(a.limit))} ${shellquote(trimstr(a.subnets))} 2>&1`;
+			const res = run(cmd);
 			return {
 				ok: res.code == 0,
-				message: (msg != '' || res.code == 0)
-					? msg
-					: '命令执行失败（退出码 ' + res.code + '），请检查 fw4 check 与 kmod-nft-connlimit',
-				code: res.code,
-				enabled: enabled,
-				limit: '' + limit
+				message: trim(res.output),
+				code: res.code
+			};
+		}
+	},
+
+	disable_connlimit: {
+		call: function() {
+			const res = run(`${shellquote(CONNLIMIT_SCRIPT)} disable 2>&1`);
+			return {
+				ok: res.code == 0,
+				message: trim(res.output),
+				code: res.code
 			};
 		}
 	},
