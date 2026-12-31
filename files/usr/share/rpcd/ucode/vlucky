@@ -7,6 +7,7 @@ import { cursor } from 'uci';
 
 const SCHEDULE_SCRIPT  = '/etc/init.d/vlucky';
 const SYNC_SCRIPT      = '/usr/bin/vlucky-ddns';
+const DDNS_LOG_FILE    = '/tmp/vlucky-ddns.log';
 const CONNLIMIT_SCRIPT = '/usr/bin/vlucky-connlimit';
 const NFTRULE_FILE     = '/etc/nftables.d/connlimit-rule.nft';
 const FORWARD_SCRIPT   = '/usr/bin/vlucky-forward';
@@ -231,7 +232,7 @@ const methods = {
 			const a = request.args ?? {};
 			const u = load_uci();
 			let interval = +a.interval;
-			if (!interval || interval < 1 || interval > 59)
+			if (!interval || interval < 1 || interval > 1440)
 				interval = 10;
 
 			u.set('vlucky', 'general', 'enabled', a.enabled == '1' ? '1' : '0');
@@ -289,6 +290,21 @@ const methods = {
 				: `${shellquote(SYNC_SCRIPT)} run 2>&1`;
 			const res = run(cmd);
 			return { ok: true, code: res.code, output: res.output };
+		}
+	},
+
+	get_log: {
+		call: function() {
+			let content = '';
+			try {
+				content = readfile(DDNS_LOG_FILE) ?? '';
+			} catch (e) {
+				content = '';
+			}
+			const n = length(content);
+			if (n > 8000)
+				content = substr(content, n - 8000);
+			return { ok: true, log: content };
 		}
 	},
 

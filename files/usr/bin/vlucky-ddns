@@ -8,9 +8,20 @@ ACCESS_KEY_ID="$(uci -q get vlucky.general.access_key_id)"
 ACCESS_KEY_SECRET="$(uci -q get vlucky.general.access_key_secret)"
 DOMAIN="$(uci -q get vlucky.general.domain)"
 
+LOG_FILE=/tmp/vlucky-ddns.log
+
 log() {
-	echo "[$(date '+%H:%M:%S')] $1"
+	local line="[$(date '+%Y-%m-%d %H:%M:%S')] $1"
+	echo "$line"
 	logger -t "ipv6-ddns" "$1"
+	echo "$line" >> "$LOG_FILE"
+}
+
+trim_log() {
+	[ -f "$LOG_FILE" ] || return 0
+	if [ "$(wc -c < "$LOG_FILE")" -gt 131072 ]; then
+		tail -n 300 "$LOG_FILE" > "${LOG_FILE}.tmp" && mv -f "${LOG_FILE}.tmp" "$LOG_FILE"
+	fi
 }
 
 urlencode() {
@@ -165,6 +176,7 @@ process_one() {
 }
 
 main() {
+	trim_log
 	if [ -z "$ACCESS_KEY_ID" ] || [ -z "$ACCESS_KEY_SECRET" ] || [ -z "$DOMAIN" ]; then
 		log "ERROR: AccessKey ID / AccessKey Secret / Domain not configured"
 		return 1

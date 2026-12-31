@@ -4,7 +4,7 @@ START=95
 CRON_FILE=/etc/crontabs/vlucky
 
 write_cron() {
-	local enabled interval schedule
+	local enabled interval schedule hours
 
 	config_load vlucky
 	config_get_bool enabled general enabled 0
@@ -17,8 +17,26 @@ write_cron() {
 			''|*[!0-9]*) interval=10 ;;
 		esac
 		[ "$interval" -ge 1 ] 2>/dev/null || interval=10
-		[ "$interval" -le 59 ] 2>/dev/null || interval=59
-		schedule="*/${interval} * * * *"
+		[ "$interval" -le 1440 ] 2>/dev/null || interval=1440
+
+		if [ "$interval" -lt 60 ]; then
+			if [ "$interval" -eq 1 ]; then
+				schedule="* * * * *"
+			else
+				schedule="*/${interval} * * * *"
+			fi
+		elif [ "$interval" -eq 60 ]; then
+			schedule="0 * * * *"
+		elif [ $((interval % 60)) -eq 0 ]; then
+			hours=$((interval / 60))
+			if [ "$hours" -ge 24 ]; then
+				schedule="0 0 * * *"
+			else
+				schedule="0 */${hours} * * *"
+			fi
+		else
+			schedule="*/59 * * * *"
+		fi
 
 		{
 			echo "PATH=/usr/bin:/bin:/usr/sbin:/sbin"

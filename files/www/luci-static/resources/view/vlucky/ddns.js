@@ -12,6 +12,7 @@ const callGetRecords = rpc.declare({ object: 'vlucky', method: 'get_records' });
 const callSetRecords = rpc.declare({ object: 'vlucky', method: 'set_records', params: ['records'] });
 const callSync = rpc.declare({ object: 'vlucky', method: 'sync' });
 const callInterfaces = rpc.declare({ object: 'vlucky', method: 'get_interfaces' });
+const callGetLog = rpc.declare({ object: 'vlucky', method: 'get_log' });
 
 return view.extend({
 	load() {
@@ -22,20 +23,28 @@ return view.extend({
 		const [cfg, rec, ifstate] = data;
 		const root = vlk.header('Vlucky - 阿里云 IPv6 DDNS', 'ddns');
 		let ifaces = (ifstate && ifstate.ok) ? (ifstate.interfaces || []) : [];
+		const out = E('pre', { 'class': 'vlk-output', 'id': 'vlk-output' });
 
 		/* 定时更新 */
 		const enabled = E('input', { 'type': 'checkbox' });
 		enabled.checked = cfg && cfg.enabled === '1';
 		const interval = vlk.select(
-			[['5', '5'], ['10', '10'], ['15', '15'], ['30', '30'], ['60', '60']],
+			[['1', '1（每分钟，验证用）'], ['5', '5'], ['10', '10'], ['15', '15'], ['30', '30'], ['60', '60（每小时）']],
 			(cfg && cfg.interval) || '10'
 		);
 		const timing = vlk.section('定时更新', [
 			E('label', {}, [enabled, ' 开启定时更新']),
 			E('div', { 'class': 'vlk-row' }, [
-				E('label', {}, '更新间隔（分钟）'), interval
+				E('label', {}, '更新间隔（分钟）'), interval,
+				vlk.button('查看运行日志', '', () => {
+					callGetLog().then((res) => {
+						out.textContent = (res && res.log)
+							? res.log
+							: '暂无日志：定时任务尚未执行，可点「立即同步」或等待下一次定时触发后再查看。';
+					}).catch((e) => vlk.message('请求错误：' + e));
+				})
 			]),
-			E('p', { 'class': 'vlk-hint' }, '按所选间隔自动同步（例如 10 分钟对应 */10 * * * *）。')
+			E('p', { 'class': 'vlk-hint' }, '按所选间隔自动同步：1 分钟对应 * * * * *，10 分钟对应 */10 * * * *，60 分钟对应 0 * * * *。每次执行都会追加写入 /tmp/vlucky-ddns.log，可点「查看运行日志」或 SSH 执行 cat /tmp/vlucky-ddns.log 查看。')
 		]);
 
 		/* 凭据 */
@@ -57,7 +66,6 @@ return view.extend({
 		/* 记录表 */
 		const tbody = E('tbody', { 'id': 'vlk-rows' });
 		const empty = E('p', { 'class': 'vlk-hint', 'id': 'vlk-empty' }, '暂无记录，点击「新增记录」创建。');
-		const out = E('pre', { 'class': 'vlk-output', 'id': 'vlk-output' });
 
 		const table = E('table', { 'class': 'vlk-table' }, [
 			E('thead', {}, [E('tr', {}, [
