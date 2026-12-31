@@ -78,7 +78,7 @@ return view.extend({
 			updateEmpty();
 			status.textContent = res.active
 				? '规则已生效：/etc/nftables.d/connlimit-rule.nft（上限 ' + (res.limit || '80') + '，网段 ' + (res.subnets || []).join(', ') + '）'
-				: '规则未生效：当前没有连接数限制，填写上限与网段后点「保存生效」。';
+				: '规则未生效：当前没有连接数限制，填写上限与网段后点「保存并生效」。';
 		}
 
 		function save() {
@@ -94,7 +94,7 @@ return view.extend({
 				return;
 			}
 			if (!subnets.length) {
-				vlk.message('请先添加至少一个受限网段（IPv4 CIDR），再点「保存生效」。');
+				vlk.message('请先添加至少一个受限网段（IPv4 CIDR），再点「保存并生效」。');
 				return;
 			}
 
@@ -141,10 +141,10 @@ return view.extend({
 			empty,
 			E('div', { 'class': 'vlk-actions' }, [
 				vlk.button('新增网段', '', () => addRow()),
-				vlk.button('保存生效', 'cbi-button-action', save),
-				vlk.button('关闭限制', 'cbi-button-negative', disable)
+				vlk.button('保存并生效', 'cbi-button-action', save),
+				vlk.button('关闭并生效', 'cbi-button-negative', disable)
 			]),
-			E('p', { 'class': 'vlk-hint' }, '「保存生效」会先删除原有网段与规则，再按当前填写的内容重新生成并重启防火墙；「关闭限制」删除规则并重启防火墙。'),
+			E('p', { 'class': 'vlk-hint' }, '「保存并生效」会先删除原有网段与规则，再按当前填写的内容重新生成并重启防火墙；「关闭并生效」删除规则并重启防火墙。'),
 			out
 		]));
 
