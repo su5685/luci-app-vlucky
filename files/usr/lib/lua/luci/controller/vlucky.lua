@@ -11,6 +11,8 @@ local CONNLIMIT_SCRIPT = "/usr/bin/vlucky-connlimit"
 local NFTRULE_FILE     = "/etc/nftables.d/connlimit-rule.nft"
 local FORWARD_SCRIPT   = "/usr/bin/vlucky-forward"
 local NFT_FORWARD_FILE = "/etc/nftables.d/vlucky-forward.nft"
+local WOL_SCRIPT       = "/usr/bin/vlucky-wol"
+local WOL_CRON_FILE    = "/etc/crontabs/vlucky-wol"
 
 local function respond(tbl)
 	http.prepare_content("application/json")
@@ -55,6 +57,15 @@ local function valid_port(v)
 	return n and n >= 1 and n <= 65535 and math.floor(n) == n
 end
 
+local function valid_mac(v)
+	return tostring(v or ""):match("^[0-9A-Fa-f][0-9A-Fa-f]:[0-9A-Fa-f][0-9A-Fa-f]:[0-9A-Fa-f][0-9A-Fa-f]:[0-9A-Fa-f][0-9A-Fa-f]:[0-9A-Fa-f][0-9A-Fa-f]:[0-9A-Fa-f][0-9A-Fa-f]$") ~= nil
+end
+
+local function valid_iface(v)
+	local s = tostring(v or "")
+	return s ~= "" and s:match("^[A-Za-z0-9_.:-]+$") ~= nil
+end
+
 local function valid_cidr(v)
 	local ip, mask = tostring(v or ""):match("^(%d+%.%d+%.%d+%.%d+)/(%d+)$")
 	if not ip then
@@ -81,12 +92,16 @@ function index()
 		_("UDP Connlimit"), 20).leaf = true
 	entry({"admin", "services", "vlucky", "forward"}, template("vlucky/forward"),
 		_("Port Forward"), 30).leaf = true
+	entry({"admin", "services", "vlucky", "wol"}, template("vlucky/wol"),
+		_("Wake on LAN"), 40).leaf = true
 	entry({"admin", "services", "vlucky", "api", "config"},      call("api_config")).leaf = true
 	entry({"admin", "services", "vlucky", "api", "records"},     call("api_records")).leaf = true
 	entry({"admin", "services", "vlucky", "api", "sync"},        call("api_sync")).leaf = true
 	entry({"admin", "services", "vlucky", "api", "interfaces"},  call("api_interfaces")).leaf = true
 	entry({"admin", "services", "vlucky", "api", "connlimit"},   call("api_connlimit")).leaf = true
 	entry({"admin", "services", "vlucky", "api", "forward"},     call("api_forward")).leaf = true
+	entry({"admin", "services", "vlucky", "api", "wol"},         call("api_wol")).leaf = true
+	entry({"admin", "services", "vlucky", "api", "wol_wake"},    call("api_wol_wake")).leaf = true
 end
 
 function api_config()
@@ -346,4 +361,120 @@ function api_forward()
 		rules  = rules,
 		active = fs.access(NFT_FORWARD_FILE) and true or false
 	})
+end
+
+local function wol_list()
+	local devices = {}
+	uci:foreach("vlucky", "wol", function(s)
+		devices[#devices + 1] = {
+			enabled   = s.enabled or "0",
+			name      = s.name or "",
+			mac       = s.mac or "",
+			interface = s.interface or "br-lan",
+			cron      = s.cron or ""
+		}
+	end)
+	return devices
+end
+
+function api_wol()
+	if http.getenv("REQUEST_METHOD") == "POST" then
+		local ens    = http.formvalue("enabled", true)
+		local names  = http.formvalue("name", true)
+		local macs   = http.formvalue("mac", true)
+		local ifaces = http.formvalue("interface", true)
+		local crons  = http.formvalue("cron", true)
+		local n = type(macs) == "table" and #macs or (macs and 1 or 0)
+
+		local parsed, err = {}, nil
+		for i = 1, n do
+			local mac   = trim(type(macs)   == "table" and macs[i]   or macs)
+			local iface = trim(type(ifaces) == "table" and ifaces[i] or ifaces)
+			local cron  = trim(type(crons)  == "table" and crons[i]  or crons)
+			local name  = trim(type(names)  == "table" and names[i]  or names)
+			local en    = type(ens) == "table" and ens[i] or ens
+
+			if mac == "" and iface == "" and cron == "" and name == "" then
+				-- ignore blank row
+			elseif not valid_mac(mac) then
+				err = "Invalid MAC address: " .. mac
+				break
+			elseif not valid_iface(iface) then
+				err = "Invalid interface: " .. iface
+				break
+			elseif not valid_cron(cron) then
+				err = "Invalid cron expression: " .. cron
+				break
+			else
+				parsed[#parsed + 1] = {
+					enabled = en == "1" and "1" or "0",
+					name = name,
+					mac = mac:upper(),
+					interface = iface,
+					cron = cron
+				}
+			end
+		end
+		if err then
+			respond({ ok = false, message = err })
+			return
+		end
+
+		local olds = {}
+		uci:foreach("vlucky", "wol", function(s)
+			olds[#olds + 1] = s[".name"]
+		end)
+		for _, sid in ipairs(olds) do
+			uci:delete("vlucky", sid)
+		end
+		for _, d in ipairs(parsed) do
+			local sid = uci:add("vlucky", "wol")
+			uci:set("vlucky", sid, "enabled", d.enabled)
+			uci:set("vlucky", sid, "name", d.name)
+			uci:set("vlucky", sid, "mac", d.mac)
+			uci:set("vlucky", sid, "interface", d.interface)
+			uci:set("vlucky", sid, "cron", d.cron)
+		end
+		uci:commit("vlucky")
+
+		local rc  = sys.call(WOL_SCRIPT .. " apply >/tmp/vlucky-wol.log 2>&1")
+		local msg = trim(fs.readfile("/tmp/vlucky-wol.log") or "")
+		local ok  = (type(rc) == "number" and rc == 0) or (rc == true)
+		respond({ ok = ok, message = msg, devices = wol_list(),
+			crontab = fs.readfile(WOL_CRON_FILE) or "" })
+		return
+	end
+
+	respond({
+		ok      = true,
+		devices = wol_list(),
+		crontab = fs.readfile(WOL_CRON_FILE) or ""
+	})
+end
+
+function api_wol_wake()
+	local mac   = trim(http.formvalue("mac"))
+	local iface = trim(http.formvalue("interface"))
+	if not valid_mac(mac) then
+		respond({ ok = false, output = "Invalid MAC address: " .. mac })
+		return
+	end
+	if iface == "" then
+		iface = "br-lan"
+	end
+	if not valid_iface(iface) then
+		respond({ ok = false, output = "Invalid interface: " .. iface })
+		return
+	end
+
+	math.randomseed(os.time())
+	local prefix = fs.access("/bin/timeout") and "timeout 15 " or ""
+	local tmp    = "/tmp/vlucky-wol-" .. tostring(math.random(10000000, 99999999))
+	local cmd    = prefix .. shquote(WOL_SCRIPT) .. " wake " .. shquote(mac) .. " " .. shquote(iface) ..
+		" >" .. shquote(tmp) .. " 2>&1"
+	local rc     = os.execute(cmd)
+	local out    = fs.readfile(tmp) or ""
+	fs.remove(tmp)
+	local code = type(rc) == "number" and rc or (rc and 0 or 1)
+	respond({ ok = code == 0, code = code, output = out })
 end

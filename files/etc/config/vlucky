@@ -9,3 +9,10 @@ config general 'general'
 config connlimit 'connlimit'
 	option enabled '0'
 	option limit '80'
+
+config wol
+	option enabled '1'
+	option name 'PC'
+	option mac 'B0:41:6F:0E:91:7B'
+	option interface 'br-lan'
+	option cron '50 8 * * *'

@@ -1,0 +1,74 @@
+#!/bin/sh
+# Vlucky Wake-on-LAN: manage cron schedule and send magic packets via etherwake.
+# Cron file is isolated from the DDNS schedule (/etc/crontabs/vlucky).
+
+export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+
+CRON_FILE=/etc/crontabs/vlucky-wol
+ETHERWAKE=/usr/bin/etherwake
+
+valid_mac() {
+	case "$1" in
+		[0-9A-Fa-f][0-9A-Fa-f]:[0-9A-Fa-f][0-9A-Fa-f]:[0-9A-Fa-f][0-9A-Fa-f]:[0-9A-Fa-f][0-9A-Fa-f]:[0-9A-Fa-f][0-9A-Fa-f]:[0-9A-Fa-f][0-9A-Fa-f]) return 0 ;;
+		*) return 1 ;;
+	esac
+}
+
+valid_iface() {
+	case "$1" in
+		''|*[!A-Za-z0-9_.:-]*) return 1 ;;
+		*) return 0 ;;
+	esac
+}
+
+valid_cron() {
+	echo "$1" | grep -Eq '^[0-9*,/-]+[[:space:]]+[0-9*,/-]+[[:space:]]+[0-9*,/-]+[[:space:]]+[0-9*,/-]+[[:space:]]+[0-9*,/-]+$'
+}
+
+apply() {
+	local sections section enabled mac iface cron_expr
+
+	mkdir -p /etc/crontabs
+	rm -f "$CRON_FILE"
+
+	sections=$(uci -q show vlucky | awk -F'[.=]' '$1=="vlucky" && $3=="wol" {print $2}' | sort -u)
+	for section in $sections; do
+		enabled=$(uci -q get "vlucky.$section.enabled")
+		[ "$enabled" = "1" ] || continue
+		mac=$(uci -q get "vlucky.$section.mac")
+		iface=$(uci -q get "vlucky.$section.interface")
+		cron_expr=$(uci -q get "vlucky.$section.cron")
+		[ -n "$iface" ] || iface="br-lan"
+
+		valid_mac "$mac" || continue
+		valid_iface "$iface" || continue
+		valid_cron "$cron_expr" || continue
+
+		printf '%s %s -D -i %s %s\n' "$cron_expr" "$ETHERWAKE" "$iface" "$mac" >> "$CRON_FILE"
+	done
+
+	chmod 0644 "$CRON_FILE" 2>/dev/null
+	/etc/init.d/cron restart >/dev/null 2>&1
+	echo "WOL schedule applied"
+}
+
+wake() {
+	local mac="$1" iface="$2"
+
+	valid_mac "$mac" || { echo "Invalid MAC address: $mac"; return 1; }
+	[ -n "$iface" ] || iface="br-lan"
+	valid_iface "$iface" || { echo "Invalid interface: $iface"; return 1; }
+	[ -x "$ETHERWAKE" ] || { echo "etherwake not found: $ETHERWAKE"; return 1; }
+
+	echo "Running: $ETHERWAKE -D -i $iface $mac"
+	"$ETHERWAKE" -D -i "$iface" "$mac" 2>&1
+}
+
+case "$1" in
+	apply|"") apply ;;
+	wake) shift; wake "$1" "$2" ;;
+	*)
+		echo "Usage: $0 [apply|wake <MAC> [interface]]"
+		exit 1
+		;;
+esac
