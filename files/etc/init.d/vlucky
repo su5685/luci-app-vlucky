@@ -1,0 +1,50 @@
+#!/bin/sh /etc/rc.common
+
+START=95
+CRON_FILE=/etc/crontabs/vlucky
+
+write_cron() {
+	local enabled interval cron_expr schedule
+
+	config_load vlucky
+	config_get_bool enabled general enabled 0
+	config_get interval general interval 10
+	config_get cron_expr general cron ''
+
+	rm -f "$CRON_FILE"
+
+	if [ "$enabled" = "1" ]; then
+		if [ -n "$cron_expr" ]; then
+			schedule="$cron_expr"
+		else
+			case "$interval" in
+				''|*[!0-9]*) interval=10 ;;
+			esac
+			[ "$interval" -ge 1 ] 2>/dev/null || interval=10
+			[ "$interval" -le 59 ] 2>/dev/null || interval=59
+			schedule="*/${interval} * * * *"
+		fi
+
+		{
+			echo "PATH=/usr/bin:/bin:/usr/sbin:/sbin"
+			echo "${schedule} /usr/bin/vlucky-ddns run >/dev/null 2>&1"
+		} > "$CRON_FILE"
+		chmod 0644 "$CRON_FILE"
+	fi
+
+	/etc/init.d/cron restart >/dev/null 2>&1
+}
+
+start() {
+	write_cron
+}
+
+stop() {
+	rm -f "$CRON_FILE"
+	/etc/init.d/cron restart >/dev/null 2>&1
+}
+
+restart() {
+	stop
+	start
+}

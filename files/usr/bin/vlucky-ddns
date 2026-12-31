@@ -1,0 +1,205 @@
+#!/bin/sh
+# Aliyun IPv6 DDNS - driven by /etc/config/vlucky
+# Keeps the original AliDNS HMAC-SHA1 signing flow; config moved to UCI.
+
+ACCESS_KEY_ID="$(uci -q get vlucky.general.access_key_id)"
+ACCESS_KEY_SECRET="$(uci -q get vlucky.general.access_key_secret)"
+DOMAIN="$(uci -q get vlucky.general.domain)"
+
+log() {
+	echo "[$(date '+%H:%M:%S')] $1"
+	logger -t "ipv6-ddns" "$1"
+}
+
+urlencode() {
+	echo "$1" | awk '
+	BEGIN { for (i=0;i<=255;i++) hex[sprintf("%c",i)]=sprintf("%%%02X",i) }
+	{ for(i=1;i<=length($0);i++){ c=substr($0,i,1)
+		if(c ~ /[a-zA-Z0-9.~_-]/) printf "%s",c; else printf "%s",hex[c] }
+	  print "" }'
+}
+
+sign() {
+	printf '%s' "$1" | openssl dgst -sha1 -hmac "$2" -binary | openssl enc -base64 | tr -d '\n'
+}
+
+# 规范化 suffix：::225 -> 0:0:0:225
+normalize_suffix() {
+	local s="$1"
+	case "$s" in
+		::*) echo "0:0:0:${s#::}" ;;
+		*) echo "$s" ;;
+	esac
+}
+
+get_ipv6() {
+	local iface="$1"
+	local suffix="$2"
+	if [ -n "$suffix" ]; then
+		local norm_suffix=$(normalize_suffix "$suffix")
+		local prefix
+		prefix=$(ip -6 addr show dev "$iface" 2>/dev/null | awk '/inet6 2/ && !/fe80/ {print $2}' | cut -d/ -f1 | cut -d: -f1-4 | head -1)
+		[ -z "$prefix" ] && echo "" || echo "${prefix}:${norm_suffix}"
+	else
+		ip -6 addr list scope global dev "$iface" 2>/dev/null | awk '/inet6/{print $2}' | cut -d/ -f1 | head -1
+	fi
+}
+
+api_error() {
+	local response="$1" tag="$2"
+	local code msg
+	code=$(echo "$response" | grep -o '"Code":"[^"]*"' | head -1 | sed 's/"Code":"//;s/"//')
+	if [ -n "$code" ] && [ "$code" != "200" ]; then
+		msg=$(echo "$response" | grep -o '"Message":"[^"]*"' | head -1 | sed 's/"Message":"//;s/"//')
+		log "[${tag}] API error: ${code} - ${msg}"
+		return 0
+	fi
+	return 1
+}
+
+# 按 RR 查询记录列表，找到指定 RecordId 对应的当前值
+query_current_value() {
+	local rr="$1"
+	local record_id="$2"
+	local timestamp=$(date -u '+%Y-%m-%dT%H:%M:%SZ')
+	local nonce=$(cat /proc/sys/kernel/random/uuid 2>/dev/null || echo "$timestamp")
+	local qs="AccessKeyId=$(urlencode "$ACCESS_KEY_ID")"
+	qs="${qs}&Action=$(urlencode "DescribeDomainRecords")"
+	qs="${qs}&DomainName=$(urlencode "$DOMAIN")"
+	qs="${qs}&Format=$(urlencode "JSON")"
+	qs="${qs}&RR=$(urlencode "$rr")"
+	qs="${qs}&SignatureMethod=$(urlencode "HMAC-SHA1")"
+	qs="${qs}&SignatureNonce=$(urlencode "$nonce")"
+	qs="${qs}&SignatureVersion=$(urlencode "1.0")"
+	qs="${qs}&Timestamp=$(urlencode "$timestamp")"
+	qs="${qs}&Type=$(urlencode "AAAA")"
+	qs="${qs}&Version=$(urlencode "2015-01-09")"
+	local string_to_sign="GET&%2F&$(urlencode "$qs")"
+	local sig=$(sign "$string_to_sign" "${ACCESS_KEY_SECRET}&")
+	local url="https://alidns.aliyuncs.com/?${qs}&Signature=$(urlencode "$sig")"
+	local response=$(curl -s --connect-timeout 10 "$url")
+
+	if api_error "$response" "${rr}/${record_id}"; then
+		echo ""
+		return
+	fi
+
+	local total=$(echo "$response" | grep -o '"RecordId"' | wc -l)
+	local i=1
+	while [ $i -le $total ]; do
+		local rid=$(echo "$response" | grep -o "\"RecordId\":\"[^\"]*" | sed 's/"RecordId":"//' | sed -n "${i}p")
+		if [ "$rid" = "$record_id" ]; then
+			echo "$response" | grep -o "\"Value\":\"[^\"]*" | sed 's/"Value":"//' | sed -n "${i}p"
+			return
+		fi
+		i=$((i + 1))
+	done
+	echo ""
+}
+
+update_record() {
+	local rr="$1" record_id="$2" ip="$3"
+	local timestamp=$(date -u '+%Y-%m-%dT%H:%M:%SZ')
+	local nonce=$(cat /proc/sys/kernel/random/uuid 2>/dev/null || echo "$timestamp")
+	local qs="AccessKeyId=$(urlencode "$ACCESS_KEY_ID")"
+	qs="${qs}&Action=$(urlencode "UpdateDomainRecord")"
+	qs="${qs}&Format=$(urlencode "JSON")"
+	qs="${qs}&RR=$(urlencode "$rr")"
+	qs="${qs}&RecordId=$(urlencode "$record_id")"
+	qs="${qs}&SignatureMethod=$(urlencode "HMAC-SHA1")"
+	qs="${qs}&SignatureNonce=$(urlencode "$nonce")"
+	qs="${qs}&SignatureVersion=$(urlencode "1.0")"
+	qs="${qs}&Timestamp=$(urlencode "$timestamp")"
+	qs="${qs}&Type=$(urlencode "AAAA")"
+	qs="${qs}&Value=$(urlencode "$ip")"
+	qs="${qs}&Version=$(urlencode "2015-01-09")"
+	local string_to_sign="GET&%2F&$(urlencode "$qs")"
+	local sig=$(sign "$string_to_sign" "${ACCESS_KEY_SECRET}&")
+	curl -s --connect-timeout 10 "https://alidns.aliyuncs.com/?${qs}&Signature=$(urlencode "$sig")"
+}
+
+process_one() {
+	local rr="$1" iface="$2" suffix="$3" record_id="$4"
+
+	if [ -z "$record_id" ]; then
+		log "[${rr}/${iface}] ERROR: RecordId is REQUIRED."
+		return 1
+	fi
+
+	local ipv6=$(get_ipv6 "$iface" "$suffix")
+	if [ -z "$ipv6" ]; then
+		log "[${rr}/${iface}] ERROR: cannot get IPv6"
+		return 1
+	fi
+
+	log "[${rr}/${iface}] RecordId: $record_id, querying current value..."
+	local current_value=$(query_current_value "$rr" "$record_id")
+
+	if [ -z "$current_value" ]; then
+		log "[${rr}/${iface}] ERROR: RecordId $record_id not found under RR $rr"
+		return 1
+	fi
+
+	local src_desc="$iface"
+	[ -n "$suffix" ] && src_desc="${iface}+${suffix}"
+
+	log "[${rr}/${src_desc}] Current: $current_value -> Target: $ipv6"
+
+	if [ "$current_value" = "$ipv6" ]; then
+		log "[${rr}/${src_desc}] Unchanged, skip"
+		return 0
+	fi
+
+	log "[${rr}/${src_desc}] Updating to -> $ipv6"
+	local resp=$(update_record "$rr" "$record_id" "$ipv6")
+
+	if echo "$resp" | grep -q '"RecordId"'; then
+		log "[${rr}/${src_desc}] Update success"
+		return 0
+	else
+		log "[${rr}/${src_desc}] Update FAILED: $(echo "$resp" | head -c 200)"
+		return 1
+	fi
+}
+
+main() {
+	if [ -z "$ACCESS_KEY_ID" ] || [ -z "$ACCESS_KEY_SECRET" ] || [ -z "$DOMAIN" ]; then
+		log "ERROR: AccessKey ID / AccessKey Secret / Domain not configured"
+		return 1
+	fi
+
+	log "=== Aliyun IPv6 DDNS Start ==="
+
+	local total=0 ok=0 fail=0
+	local sections
+	sections=$(uci -q show vlucky | awk -F'[.=]' '$1=="vlucky" && $3=="record" {print $2}' | sort -u)
+
+	for s in $sections; do
+		local enabled rr iface suffix record_id
+		enabled=$(uci -q get "vlucky.$s.enabled")
+		[ "$enabled" = "1" ] || continue
+
+		rr=$(uci -q get "vlucky.$s.rr")
+		iface=$(uci -q get "vlucky.$s.interface")
+		suffix=$(uci -q get "vlucky.$s.suffix")
+		record_id=$(uci -q get "vlucky.$s.record_id")
+
+		total=$((total + 1))
+		if process_one "$rr" "$iface" "$suffix" "$record_id"; then
+			ok=$((ok + 1))
+		else
+			fail=$((fail + 1))
+		fi
+	done
+
+	log "=== Done: $total checked, $ok ok, $fail failed ==="
+	[ "$fail" -eq 0 ]
+}
+
+case "$1" in
+	run|"") main ;;
+	*)
+		echo "Usage: $0 [run]"
+		exit 1
+		;;
+esac

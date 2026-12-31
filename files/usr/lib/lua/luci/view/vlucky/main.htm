@@ -1,0 +1,242 @@
+<% local api_base = luci.dispatcher.build_url("admin", "services", "vlucky", "api") %>
+<div class="cbi-map">
+	<h2 name="content"><%= _("Vlucky - Aliyun IPv6 DDNS") %></h2>
+
+	<div class="cbi-section">
+		<h3><%= _("Scheduled update") %></h3>
+		<div class="cbi-section-node">
+			<label>
+				<input type="checkbox" id="vlk-enabled" />
+				<%= _("Enable scheduled update") %>
+			</label>
+			<div class="vlk-row">
+				<label><%= _("Interval (minutes)") %></label>
+				<select id="vlk-interval">
+					<option value="5">5</option>
+					<option value="10">10</option>
+					<option value="15">15</option>
+					<option value="30">30</option>
+					<option value="60">60</option>
+				</select>
+				<label><%= _("Or custom cron") %></label>
+				<input type="text" id="vlk-cron" placeholder="*/10 * * * *" />
+			</div>
+			<p class="vlk-hint"><%= _("Custom cron overrides the interval. Leave blank to use the interval above.") %></p>
+		</div>
+	</div>
+
+	<div class="cbi-section">
+		<h3><%= _("Aliyun DNS credentials") %></h3>
+		<div class="cbi-section-node">
+			<div class="vlk-row"><label>AccessKey ID</label><input type="text" id="vlk-ak" /></div>
+			<div class="vlk-row"><label>AccessKey Secret</label><input type="password" id="vlk-sk" placeholder="leave blank to keep current" /></div>
+			<div class="vlk-row"><label><%= _("Domain") %></label><input type="text" id="vlk-domain" /></div>
+			<label><input type="checkbox" id="vlk-clear-sk" /> <%= _("Clear saved AccessKey Secret") %></label>
+		</div>
+	</div>
+
+	<div class="cbi-section">
+		<h3><%= _("DNS records") %></h3>
+		<div class="cbi-section-node">
+			<table class="vlk-table">
+				<thead>
+					<tr>
+						<th><%= _("Enable") %></th>
+						<th>RR</th>
+						<th><%= _("Interface") %></th>
+						<th><%= _("Suffix") %></th>
+						<th>Record ID</th>
+						<th></th>
+					</tr>
+				</thead>
+				<tbody id="vlk-rows"></tbody>
+			</table>
+			<div class="vlk-actions">
+				<button class="btn" id="vlk-add" type="button"><%= _("Add record") %></button>
+				<button class="btn cbi-button-action" id="vlk-save" type="button"><%= _("Save & apply") %></button>
+				<button class="btn cbi-button-positive" id="vlk-sync" type="button"><%= _("Sync now") %></button>
+			</div>
+			<pre id="vlk-output" class="vlk-output"></pre>
+		</div>
+	</div>
+</div>
+
+<datalist id="vlk-ifaces"></datalist>
+
+<style>
+.vlk-row { display: flex; gap: 10px; align-items: center; margin: 8px 0; flex-wrap: wrap; }
+.vlk-row > label { min-width: 140px; }
+.vlk-table { width: 100%; border-collapse: collapse; margin: 8px 0; }
+.vlk-table th, .vlk-table td { padding: 6px; text-align: left; border-bottom: 1px solid var(--border-color, #ccc); }
+.vlk-table input, .vlk-table select { width: 100%; box-sizing: border-box; min-width: 70px; }
+.vlk-table .vlk-suffix { width: 90px; }
+.vlk-table .vlk-rid { width: 190px; }
+.vlk-actions { display: flex; gap: 8px; align-items: center; margin: 12px 0; flex-wrap: wrap; }
+.vlk-output { min-height: 100px; max-height: 320px; overflow: auto; background: var(--background, #fff); color: var(--foreground, #222); border: 1px solid var(--border-color, #ccc); border-radius: 4px; padding: 8px; font-family: var(--font-mono, monospace); font-size: 12px; white-space: pre-wrap; }
+.vlk-hint { font-size: 12px; opacity: .7; margin: 6px 0 0; }
+</style>
+
+<script>
+(function () {
+	var API = '<%= api_base %>';
+	var rows = [];
+
+	function qs(data) {
+		var pairs = [];
+		if (Array.isArray(data)) {
+			pairs = data;
+		} else {
+			for (var k in data) pairs.push([k, data[k]]);
+		}
+		return pairs.map(function (p) {
+			return encodeURIComponent(p[0]) + '=' + encodeURIComponent(p[1]);
+		}).join('&');
+	}
+
+	function post(action, data) {
+		return fetch(API + '/' + action, {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+			body: qs(data || {})
+		}).then(function (r) { return r.json(); });
+	}
+
+	function get(action) {
+		return fetch(API + '/' + action).then(function (r) { return r.json(); });
+	}
+
+	function out(text) {
+		document.getElementById('vlk-output').textContent = text;
+	}
+
+	function addRow(rec) {
+		rec = rec || { rr: '', interface: '', suffix: '', record_id: '', enabled: '1' };
+		var tr = document.createElement('tr');
+
+		function cell(el) {
+			var td = document.createElement('td');
+			td.appendChild(el);
+			tr.appendChild(td);
+		}
+
+		var sel = document.createElement('select');
+		sel.name = 'enabled';
+		[['1', 'Yes'], ['0', 'No']].forEach(function (o) {
+			var op = document.createElement('option');
+			op.value = o[0];
+			op.textContent = o[1];
+			sel.appendChild(op);
+		});
+		sel.value = rec.enabled === '1' ? '1' : '0';
+		cell(sel);
+
+		['rr', 'interface', 'suffix', 'record_id'].forEach(function (key) {
+			var inp = document.createElement('input');
+			inp.type = 'text';
+			inp.name = key;
+			inp.value = rec[key] || '';
+			if (key === 'interface') inp.setAttribute('list', 'vlk-ifaces');
+			if (key === 'suffix') inp.className = 'vlk-suffix';
+			if (key === 'record_id') inp.className = 'vlk-rid';
+			cell(inp);
+		});
+
+		var del = document.createElement('button');
+		del.type = 'button';
+		del.className = 'btn cbi-button-negative';
+		del.textContent = 'X';
+		del.onclick = function () {
+			tr.remove();
+		};
+		cell(del);
+
+		document.getElementById('vlk-rows').appendChild(tr);
+	}
+
+	function readRows() {
+		var result = [];
+		Array.prototype.forEach.call(document.getElementById('vlk-rows').rows, function (tr) {
+			var inputs = tr.getElementsByTagName('input');
+			var sel = tr.getElementsByTagName('select')[0];
+			result.push({
+				enabled: sel.value,
+				rr: inputs[0].value.trim(),
+				interface: inputs[1].value.trim(),
+				suffix: inputs[2].value.trim(),
+				record_id: inputs[3].value.trim()
+			});
+		});
+		return result;
+	}
+
+	function save() {
+		var data = [
+			['enabled', document.getElementById('vlk-enabled').checked ? '1' : '0'],
+			['interval', document.getElementById('vlk-interval').value],
+			['cron', document.getElementById('vlk-cron').value.trim()],
+			['access_key_id', document.getElementById('vlk-ak').value.trim()],
+			['access_key_secret', document.getElementById('vlk-sk').value],
+			['domain', document.getElementById('vlk-domain').value.trim()],
+			['clear_secret', document.getElementById('vlk-clear-sk').checked ? '1' : '0']
+		];
+		post('config', data).then(function (res) {
+			if (!res.ok) { out(res.error || 'Config error'); return; }
+			var pairs = [];
+			readRows().forEach(function (r) {
+				pairs.push(['enabled', r.enabled], ['rr', r.rr],
+					['interface', r.interface], ['suffix', r.suffix],
+					['record_id', r.record_id]);
+			});
+			return post('records', pairs);
+		}).then(function (res) {
+			if (!res) return;
+			if (!res.ok) { out(res.error || 'Records error'); return; }
+			document.getElementById('vlk-sk').value = '';
+			document.getElementById('vlk-clear-sk').checked = false;
+			out('Saved and applied.');
+		}).catch(function (e) {
+			out('Request error: ' + e);
+		});
+	}
+
+	document.getElementById('vlk-add').onclick = function () { addRow(); };
+	document.getElementById('vlk-save').onclick = save;
+
+	document.getElementById('vlk-sync').onclick = function () {
+		save();
+		out('Syncing...');
+		post('sync', {}).then(function (res) {
+			out((res.ok ? '[exit ' + res.code + ']\n' : (res.error || 'Error') + '\n') + (res.output || ''));
+		}).catch(function (e) {
+			out('Request error: ' + e);
+		});
+	};
+
+	get('config').then(function (cfg) {
+		if (!cfg.ok) return;
+		document.getElementById('vlk-enabled').checked = cfg.enabled === '1';
+		document.getElementById('vlk-interval').value = cfg.interval || '10';
+		document.getElementById('vlk-cron').value = cfg.cron || '';
+		document.getElementById('vlk-ak').value = cfg.access_key_id || '';
+		document.getElementById('vlk-domain').value = cfg.domain || '';
+		document.getElementById('vlk-sk').placeholder = cfg.has_secret
+			? 'saved (leave blank to keep)' : 'enter AccessKey Secret';
+	});
+
+	get('records').then(function (res) {
+		if (!res.ok) return;
+		document.getElementById('vlk-rows').innerHTML = '';
+		(res.records || []).forEach(addRow);
+	});
+
+	get('interfaces').then(function (res) {
+		if (!res.ok) return;
+		var dl = document.getElementById('vlk-ifaces');
+		(res.interfaces || []).forEach(function (name) {
+			var op = document.createElement('option');
+			op.value = name;
+			dl.appendChild(op);
+		});
+	});
+})();
+</script>
