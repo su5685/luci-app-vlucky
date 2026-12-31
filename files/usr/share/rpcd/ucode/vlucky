@@ -124,10 +124,17 @@ function read_connlimit(u) {
 	};
 }
 
-function global_ipv6() {
-	const addrs = [];
-	const out = run('ip -6 -o addr show scope global 2>/dev/null').output;
+function parse_ipv6_addrs(out) {
+	/* 兼容 ip -o 单行与常规多行输出：逐行跟踪接口名，提取 scope global 地址 */
+	const map = {};
+	let cur = '';
 	for (let line in split(out, '\n')) {
+		const im = match(line, /^\d+:\s+([^:]+):/);
+		if (im)
+			cur = im[1];
+		if (cur == '')
+			continue;
+
 		const parts = split(line, 'inet6 ');
 		let n = 0;
 		for (let part in parts) {
@@ -135,10 +142,22 @@ function global_ipv6() {
 			if (n == 1)
 				continue;
 			const am = match(part, /^([0-9A-Fa-f:]+)\/\d+\s+scope global/);
-			if (am)
-				push(addrs, am[1]);
+			if (am) {
+				if (!(cur in map))
+					map[cur] = [];
+				push(map[cur], am[1]);
+			}
 		}
 	}
+	return map;
+}
+
+function global_ipv6() {
+	const map = parse_ipv6_addrs(run('ip -6 addr show scope global 2>/dev/null').output);
+	const addrs = [];
+	for (let name in map)
+		for (let a in map[name])
+			push(addrs, a);
 	return addrs;
 }
 
@@ -276,33 +295,15 @@ const methods = {
 	get_interfaces: {
 		call: function() {
 			const links = run('ip -o link show 2>/dev/null').output;
-			const addrs = run('ip -6 -o addr show scope global 2>/dev/null').output;
+			const addrmap = parse_ipv6_addrs(run('ip -6 addr show scope global 2>/dev/null').output);
 			const info = {};
 			const order = [];
 
 			for (let line in split(links, '\n')) {
 				const m = match(line, /^\d+:\s+([^:]+):/);
 				if (m && m[1] != 'lo' && !(m[1] in info)) {
-					info[m[1]] = [];
+					info[m[1]] = (m[1] in addrmap) ? addrmap[m[1]] : [];
 					push(order, m[1]);
-				}
-			}
-
-			for (let line in split(addrs, '\n')) {
-				const im = match(line, /^\d+:\s+([^:]+):/);
-				if (!im || !(im[1] in info))
-					continue;
-
-				/* ip -o 会把接口属性与多个 inet6 地址拼在同一行，用 \ 分隔 */
-				const parts = split(line, 'inet6 ');
-				let n = 0;
-				for (let part in parts) {
-					n = n + 1;
-					if (n == 1)
-						continue;
-					const am = match(part, /^([0-9A-Fa-f:]+)\/\d+\s+scope global/);
-					if (am)
-						push(info[im[1]], am[1]);
 				}
 			}
 
@@ -350,6 +351,7 @@ const methods = {
 				u.list_append('vlucky', 'connlimit', 'subnet', cidr);
 
 			u.commit('vlucky');
+			const saved = read_connlimit(u);
 			const res = run(`${shellquote(CONNLIMIT_SCRIPT)} apply 2>&1`);
 			const msg = trim(res.output);
 			return {
@@ -357,6 +359,8 @@ const methods = {
 				message: (msg != '' || res.code == 0)
 					? msg
 					: '命令执行失败（退出码 ' + res.code + '），请检查 fw4 check 与 kmod-nft-connlimit',
+				code: res.code,
+				saved_subnets: saved.subnets,
 				enabled: enabled,
 				limit: '' + limit,
 				subnets: clean

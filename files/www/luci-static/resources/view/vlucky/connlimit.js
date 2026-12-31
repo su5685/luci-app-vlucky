@@ -94,8 +94,15 @@ return view.extend({
 			}
 
 			callSet(enabled.checked ? '1' : '0', String(n), subnets).then((res) => {
-				const msg = (res && res.message) || (res && res.ok ? '' : '无错误输出，请检查 /usr/bin/vlucky-connlimit 与 fw4 check');
-				vlk.message((res && res.ok ? '已生效。\n' : '应用失败。\n') + msg);
+				const msg = (res && res.message) || (res && res.ok ? '' : '无错误输出，退出码 ' + (res && res.code));
+				let prefix = '应用失败。\n';
+				if (res && res.ok)
+					prefix = '已生效。\n';
+				else if (res && res.saved_subnets && res.saved_subnets.length === subnets.length)
+					prefix = '网段已写入配置，但防火墙应用失败。\n';
+				else if (res && res.code === 0)
+					prefix = '配置已保存。\n';
+				vlk.message(prefix + msg);
 				return callGet().then(apply);
 			}).catch((e) => vlk.message('请求错误：' + e));
 		}

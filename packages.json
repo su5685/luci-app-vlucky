@@ -28,7 +28,7 @@
       "www/luci-static/resources/view/vlucky/forward.js",
       "www/luci-static/resources/view/vlucky/wol.js"
     ],
-    "postinstall": "/etc/init.d/rpcd reload >/dev/null 2>&1\n/etc/init.d/vlucky enable >/dev/null 2>&1\n/etc/init.d/vlucky-forward enable >/dev/null 2>&1\n/usr/bin/vlucky-wol apply >/dev/null 2>&1\nexit 0"
+    "postinstall": "/etc/init.d/rpcd restart >/dev/null 2>&1\n/etc/init.d/vlucky enable >/dev/null 2>&1\n/etc/init.d/vlucky-forward enable >/dev/null 2>&1\n/usr/bin/vlucky-wol apply >/dev/null 2>&1\nexit 0"
   },
   "luci-app-vlucky-base": {
     "description": "Vlucky common UCI config, LuCI menu, rpcd ACL and ucode RPC backend",
@@ -40,7 +40,7 @@
       "usr/share/rpcd/ucode/vlucky",
       "www/luci-static/resources/view/vlucky/common.js"
     ],
-    "postinstall": "/etc/init.d/rpcd reload >/dev/null 2>&1\nexit 0"
+    "postinstall": "/etc/init.d/rpcd restart >/dev/null 2>&1\nexit 0"
   },
   "luci-app-vlucky-ddns": {
     "description": "Vlucky Aliyun IPv6 DDNS",
