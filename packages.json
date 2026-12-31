@@ -18,7 +18,8 @@
       "usr/share/rpcd/acl.d/luci-app-vlucky.json",
       "usr/share/rpcd/ucode/vlucky",
       "www/luci-static/resources/view/vlucky/common.js"
-    ]
+    ],
+    "postinstall": "/etc/init.d/rpcd reload >/dev/null 2>&1\nexit 0"
   },
   "luci-app-vlucky-ddns": {
     "description": "Vlucky Aliyun IPv6 DDNS",

@@ -2,7 +2,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-vlucky
 PKG_VERSION:=1.0.0
-PKG_RELEASE:=8
+PKG_RELEASE:=9
 PKG_MAINTAINER:=Vlucky
 
 include $(INCLUDE_DIR)/package.mk
@@ -31,6 +31,12 @@ endef
 
 define Package/luci-app-vlucky-base/description
 	Common configuration, LuCI menu, rpcd ACL and ucode backend for Vlucky modules.
+endef
+
+define Package/luci-app-vlucky-base/postinst
+#!/bin/sh
+/etc/init.d/rpcd reload >/dev/null 2>&1
+exit 0
 endef
 
 define Package/luci-app-vlucky-ddns
