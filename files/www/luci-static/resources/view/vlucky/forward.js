@@ -69,9 +69,22 @@ return view.extend({
 			for (let r of (res.rules || []))
 				addRow(r);
 			updateEmpty();
-			status.textContent = res.active
+
+			const lines = [];
+			lines.push(res.active
 				? '防火墙放行规则已生效：/etc/nftables.d/vlucky-forward.nft'
-				: '当前无生效的防火墙规则（没有启用的转发）';
+				: '当前无生效的防火墙规则（没有启用的转发）');
+			lines.push(res.socat > 0
+				? 'socat 进程：运行中（' + res.socat + ' 个）'
+				: 'socat 进程：未运行，请检查 /etc/init.d/vlucky-forward status');
+			const addrs = res.global_ipv6 || [];
+			if (addrs.length)
+				lines.push('路由器全局 IPv6：' + addrs[0] + (addrs.length > 1 ? ' 等 ' + addrs.length + ' 个' : ''));
+			else
+				lines.push('路由器未检测到全局 IPv6：外部无法通过 IPv6 访问本转发，请先开通 IPv6。');
+
+			status.style.whiteSpace = 'pre-line';
+			status.textContent = lines.join('\n');
 		}
 
 		function save() {

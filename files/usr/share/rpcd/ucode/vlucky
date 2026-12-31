@@ -124,6 +124,33 @@ function read_connlimit(u) {
 	};
 }
 
+function global_ipv6() {
+	const addrs = [];
+	const out = run('ip -6 -o addr show scope global 2>/dev/null').output;
+	for (let line in split(out, '\n')) {
+		const parts = split(line, 'inet6 ');
+		let n = 0;
+		for (let part in parts) {
+			n = n + 1;
+			if (n == 1)
+				continue;
+			const am = match(part, /^([0-9A-Fa-f:]+)\/\d+\s+scope global/);
+			if (am)
+				push(addrs, am[1]);
+		}
+	}
+	return addrs;
+}
+
+function socat_count() {
+	const out = run('ps -w 2>/dev/null').output;
+	let n = 0;
+	for (let line in split(out, '\n'))
+		if (match(line, /socat/) != null)
+			n = n + 1;
+	return n;
+}
+
 function read_forward(u) {
 	const rules = [];
 	u.foreach('vlucky', 'forward', (s) => {
@@ -138,7 +165,9 @@ function read_forward(u) {
 	return {
 		ok: true,
 		rules: rules,
-		active: access(NFT_FORWARD_FILE) != null
+		active: access(NFT_FORWARD_FILE) != null,
+		socat: socat_count(),
+		global_ipv6: global_ipv6()
 	};
 }
 
