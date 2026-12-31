@@ -45,14 +45,6 @@
       }
     }
   },
-  "admin/services/vlucky/backup": {
-    "title": "配置备份",
-    "order": 50,
-    "action": {
-      "type": "view",
-      "path": "vlucky/backup"
-    }
-  },
   "admin/services/vlucky/wol": {
     "title": "网络唤醒",
     "order": 40,
@@ -64,6 +56,81 @@
       "fs": {
         "/usr/bin/vlucky-wol": "executable"
       }
+    }
+  },
+  "admin/services/vlucky/backup": {
+    "title": "配置备份",
+    "order": 50,
+    "action": {
+      "type": "view",
+      "path": "vlucky/backup"
+    }
+  },
+  "admin/system/vlucky": {
+    "title": "Vlucky",
+    "order": 95,
+    "action": {
+      "type": "firstchild"
+    }
+  },
+  "admin/system/vlucky/ddns": {
+    "title": "阿里云 IPv6 DDNS",
+    "order": 10,
+    "action": {
+      "type": "view",
+      "path": "vlucky/ddns"
+    },
+    "depends": {
+      "fs": {
+        "/usr/bin/vlucky-ddns": "executable"
+      }
+    }
+  },
+  "admin/system/vlucky/connlimit": {
+    "title": "UDP 连接数限制",
+    "order": 20,
+    "action": {
+      "type": "view",
+      "path": "vlucky/connlimit"
+    },
+    "depends": {
+      "fs": {
+        "/usr/bin/vlucky-connlimit": "executable"
+      }
+    }
+  },
+  "admin/system/vlucky/forward": {
+    "title": "端口转发",
+    "order": 30,
+    "action": {
+      "type": "view",
+      "path": "vlucky/forward"
+    },
+    "depends": {
+      "fs": {
+        "/usr/bin/vlucky-forward": "executable"
+      }
+    }
+  },
+  "admin/system/vlucky/wol": {
+    "title": "网络唤醒",
+    "order": 40,
+    "action": {
+      "type": "view",
+      "path": "vlucky/wol"
+    },
+    "depends": {
+      "fs": {
+        "/usr/bin/vlucky-wol": "executable"
+      }
+    }
+  },
+  "admin/system/vlucky/backup": {
+    "title": "配置备份",
+    "order": 50,
+    "action": {
+      "type": "view",
+      "path": "vlucky/backup"
     }
   }
 }
