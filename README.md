@@ -20,21 +20,21 @@
 - **运行依赖**：`luci-base`、`luci-compat`、`luci-mod-admin-full`、`curl`、`ca-certificates`、`openssl-util`、`ip-tiny`、`firewall4`、`kmod-nft-connlimit`、`socat`、`etherwake`；定时任务由 busybox 内置 crond 执行（`/etc/init.d/cron`）。安装时由包管理器自动拉取，无需手动安装。
 - **已验证目标**：OpenWrt 25.12 SDK 编译通过；烽火 HG5585F（Airoha AN7581，aarch64，PonWrt/OpenWrt）等 `all` 架构包可跨架构安装，前提是固件软件源提供上述依赖。
 
-## 在线编译
+## 在线编译与下载
 
-本仓库带 GitHub Actions 工作流 `.github/workflows/build-apk.yml`，使用 OpenWrt 25.12 SDK 在线编译 `.apk`：
+本仓库带 GitHub Actions 工作流 `.github/workflows/build-apk.yml`，使用 OpenWrt 25.12 SDK 自带的 `apk mkpkg` 工具直接打包纯文件包（无需编译 OpenSSL、内核模块等整条依赖链，约 1~2 分钟出包）：
 
-1. 打开仓库 **Actions → Build OpenWrt package (apk / ipk) → Run workflow**，或推送提交到 `main` 分支自动触发。
-2. 构建完成后在 **Artifacts** 下载 `luci-app-vlucky-apk-25.12`，或在 **Releases** 直接下载 `luci-app-vlucky_*.apk`。
+- **直接下载成品**：[Releases / latest-apk](https://github.com/su5685/luci-app-vlucky/releases/tag/latest-apk) → `luci-app-vlucky_1.0.0-r5_all.apk`
+- **手动触发编译**：仓库 **Actions → Build OpenWrt apk → Run workflow**，或推送提交到 `main` 自动触发；产物在 **Artifacts（`luci-app-vlucky-apk`）** 并自动更新到上述 Release。
 
 本地 SDK 编译：
 
 ```sh
 cp -r luci-app-vlucky <openwrt-sdk>/package/
 cd <openwrt-sdk>
-./scripts/feeds update -a && ./scripts/feeds install -a
+./scripts/feeds update luci && ./scripts/feeds install luci
 make defconfig
-make package/luci-app-vlucky/compile V=s
+make package/luci-app-vlucky/compile
 ```
 
 产物位于 `bin/packages/*/luci-app-vlucky*.apk`。
