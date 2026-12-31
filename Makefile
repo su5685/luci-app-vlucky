@@ -2,7 +2,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-vlucky
 PKG_VERSION:=1.0.0
-PKG_RELEASE:=5
+PKG_RELEASE:=6
 PKG_MAINTAINER:=Vlucky
 
 include $(INCLUDE_DIR)/package.mk
@@ -12,7 +12,7 @@ define Package/luci-app-vlucky
 	CATEGORY:=LuCI
 	SUBMENU:=3. Applications
 	TITLE:=Vlucky - Aliyun IPv6 DDNS, Connlimit, Port Forward & Wake on LAN
-	DEPENDS:=+luci-base +luci-compat +luci-mod-admin-full +curl +ca-certificates +openssl-util +ip-tiny +firewall4 +kmod-nft-connlimit +socat +etherwake
+	DEPENDS:=+luci-base +luci-compat +luci-mod-admin-full +curl +ca-certificates +openssl-util +ip +firewall4 +kmod-nft-connlimit +socat +etherwake
 	PKGARCH:=all
 endef
 
