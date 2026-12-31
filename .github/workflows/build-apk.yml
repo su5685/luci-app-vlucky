@@ -39,8 +39,8 @@ jobs:
       - name: Prepare feeds and build apk
         run: |
           cd /tmp/ow-sdk
-          ./scripts/feeds update -a
-          ./scripts/feeds install -a
+          ./scripts/feeds update luci
+          ./scripts/feeds install luci
           rm -rf package/luci-app-vlucky
           cp -r "$GITHUB_WORKSPACE" package/luci-app-vlucky
           rm -rf package/luci-app-vlucky/.git package/luci-app-vlucky/.github
