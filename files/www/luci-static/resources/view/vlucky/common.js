@@ -20,6 +20,7 @@ const CSS = `
 .vlk-actions { display: flex; gap: 8px; align-items: center; margin: 12px 0; flex-wrap: wrap; }
 .vlk-output { min-height: 70px; max-height: 320px; overflow: auto; background: var(--background, #fff); color: var(--foreground, #222); border: 1px solid var(--border-color, #ccc); border-radius: 4px; padding: 8px; font-family: var(--font-mono, monospace); font-size: 12px; white-space: pre-wrap; }
 .vlk-hint { font-size: 12px; opacity: .7; margin: 6px 0 0; }
+.vlk-json { width: 100%; box-sizing: border-box; min-height: 200px; background: var(--background, #fff); color: var(--foreground, #222); border: 1px solid var(--border-color, #ccc); border-radius: 4px; padding: 8px; font-family: var(--font-mono, monospace); font-size: 12px; }
 `;
 
 return baseclass.extend({

@@ -2,7 +2,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-vlucky
 PKG_VERSION:=1.0.0
-PKG_RELEASE:=24
+PKG_RELEASE:=25
 PKG_MAINTAINER:=Vlucky
 
 include $(INCLUDE_DIR)/package.mk
@@ -161,6 +161,7 @@ define Package/luci-app-vlucky-base/install
 
 	$(INSTALL_DIR) $(1)/www/luci-static/resources/view/vlucky
 	$(CP) ./files/www/luci-static/resources/view/vlucky/common.js $(1)/www/luci-static/resources/view/vlucky/
+	$(CP) ./files/www/luci-static/resources/view/vlucky/backup.js $(1)/www/luci-static/resources/view/vlucky/
 endef
 
 define Package/luci-app-vlucky-ddns/install

@@ -45,6 +45,14 @@
       }
     }
   },
+  "admin/services/vlucky/backup": {
+    "title": "配置备份",
+    "order": 50,
+    "action": {
+      "type": "view",
+      "path": "vlucky/backup"
+    }
+  },
   "admin/services/vlucky/wol": {
     "title": "网络唤醒",
     "order": 40,

@@ -14,6 +14,7 @@
 | UDP Connlimit | UDP 连接数限制 | `connlimit-rule.nft` | fw4/nftables 每源 IP UDP 并发连接数限制；可增删 IPv4 网段、设置上限，点「保存并生效」先清旧规则再重新生成，点「关闭并生效」删除规则并重启防火墙 |
 | Port Forward | 端口转发 | `socat TCP6-LISTEN:5555,... TCP4:192.168.10.225:3389` | IPv6 端口转发到内网 IPv4；TCP/UDP、可增删规则；procd 托管 socat 进程；自动增减 fw4 入站放行端口 |
 | Wake on LAN | 网络唤醒 | `50 8 * * * /usr/bin/etherwake -D -i br-lan B0:41:6F:0E:91:7B` | etherwake 网络唤醒；可增删设备、每台独立定时开关与 cron、单台/全部立即唤醒；默认预置上述 08:50 规则 |
+| Backup | 配置备份 | — | 导出全部模块配置为 JSON 文件；导入时先清空现有配置再整体覆盖并自动重新生效 |
 
 ## 兼容性与依赖
 
@@ -60,16 +61,16 @@ make package/luci-app-vlucky/compile
 **完整安装（推荐，一次下载、一条命令）**：
 
 ```sh
-wget -O /tmp/luci-app-vlucky.apk https://github.com/su5685/luci-app-vlucky/releases/download/latest-apk/luci-app-vlucky_1.0.0-r24_all.apk
+wget -O /tmp/luci-app-vlucky.apk https://github.com/su5685/luci-app-vlucky/releases/download/latest-apk/luci-app-vlucky_1.0.0-r25_all.apk
 apk add --allow-untrusted /tmp/luci-app-vlucky.apk
 ```
 
 **按需只装某几个模块**（例如只装 DDNS 与 WOL；把需要的子包都下到 `/tmp` 再一次性安装）：
 
 ```sh
-apk add --allow-untrusted /tmp/luci-app-vlucky-base_1.0.0-r24_all.apk \
-  /tmp/luci-app-vlucky-ddns_1.0.0-r24_all.apk \
-  /tmp/luci-app-vlucky-wol_1.0.0-r24_all.apk
+apk add --allow-untrusted /tmp/luci-app-vlucky-base_1.0.0-r25_all.apk \
+  /tmp/luci-app-vlucky-ddns_1.0.0-r25_all.apk \
+  /tmp/luci-app-vlucky-wol_1.0.0-r25_all.apk
 ```
 
 菜单会根据已安装的模块自动显示对应页面（通过 `menu.d` 的 `depends.fs` 判断脚本是否存在）。若提示缺少依赖，先执行 `apk update`；若提示 `kmod-nft-connlimit` 不存在，说明该固件内核未开启对应选项或软件源不完整。
@@ -146,6 +147,7 @@ luci-app-vlucky/
 │   ├── usr/share/rpcd/ucode/vlucky            # ucode RPC 后端（替代 Lua controller）
 │   └── www/luci-static/resources/view/vlucky/
 │       ├── common.js                          # 页面标题、样式与通用控件
+│       ├── backup.js                          # 配置备份与恢复（导出 / 导入）
 │       ├── ddns.js                            # 阿里云 IPv6 DDNS
 │       ├── connlimit.js                       # UDP 连接数限制
 │       ├── forward.js                         # 端口转发
@@ -172,10 +174,29 @@ tail -n 20 /tmp/vlucky-ddns.log         # 应出现新的 [时间] === Aliyun IP
 - 有标记块但日志不增长：`/etc/init.d/cron restart` 后执行 `ps w | grep crond` 确认 crond 在运行；`logread -e crond | tail -20` 查看 crond 报错。
 - 日志文件在 `/tmp`（内存盘），路由器重启后清空，重启后首次定时执行会重新生成。
 
+## 配置备份与恢复（导出 / 导入）
+
+菜单位置：**服务 → Vlucky → 配置备份**。
+
+- **导出配置**：点「生成备份」读取 `/etc/config/vlucky` 全部段落地生成 JSON（`format=vlucky-backup`、`version=1`），包含：
+  - `general`：DDNS 开关、间隔、AccessKey ID / **Secret**、域名
+  - `records`：各条 DNS 记录的 RR、接口、后缀、记录 ID、启用状态
+  - `connlimit`：上限与网段列表
+  - `forward`：各条端口转发规则
+  - `wol`：各台唤醒设备的名称、MAC、接口、cron、启用状态
+  点「下载备份文件」保存为 `vlucky-backup-YYYYMMDD-HHMMSS.json`。**备份文件含 AccessKey Secret 明文**，请妥善保管。
+- **导入配置**：粘贴 JSON 或点「选择备份文件」载入。点「导入并生效」并确认后会：
+  1. 先**清空**当前 `/etc/config/vlucky` 中除 `general`、`connlimit` 外的全部段（`record`/`forward`/`wol` 及任何未知段），`general` 各字段与 `connlimit` 随后按备份整体覆盖；校验在写入前完成，备份无效时**不会**改动现有配置。
+  2. 按备份内容写入 UCI 并 `commit`。
+  3. 依次重新生效：`/etc/init.d/vlucky restart`（重建 DDNS 定时块）、`vlucky-forward apply`（重建 fw4 放行规则并重启 socat）、`vlucky-connlimit set` 或 `disable`（重建或清除连接数规则）、`vlucky-wol apply`（重建 WOL 定时块）。
+  4. 页面输出各步骤执行结果与导入条目统计。
+- 导入不等同于系统备份：不包含系统日志、`/etc/config/firewall` 中其他规则、其他插件配置；端口转发依赖的防火墙规则会在第 3 步由插件自动重建，无需单独导出。
+- 对应的 ubus 方法为 `vlucky.export_config` / `vlucky.import_config`（已加入 ACL），导入后刷新各功能页即可看到新配置。
+
 ## 注意事项
 
 - Web 端可编辑规则并执行唤醒/同步命令，等同于一定的路由器管理权限，建议仅从 LAN 访问 LuCI，不要把管理页面暴露到公网。
-- OpenWrt 升级安装（apk upgrade）会保留 `/etc/config/vlucky`，已填写的密钥、网段、转发和唤醒设备不会丢失；若要恢复出厂默认配置，删除 `/etc/config/vlucky` 后重启相关服务或重新安装。
+- OpenWrt 升级安装（apk upgrade）会保留 `/etc/config/vlucky`，已填写的密钥、网段、转发和唤醒设备不会丢失；若要恢复出厂默认配置，可在「配置备份」页导入一份空配置备份，或删除 `/etc/config/vlucky` 后重启相关服务或重新安装。
 - 安装或升级后若菜单未立即刷新，可删除 `/tmp/luci-indexcache*` 后刷新页面。
 - WOL 需要目标主机在 BIOS/网卡中开启 Wake on LAN，并确保 `br-lan` 能收到广播包；etherwake 无法唤醒已断电或禁用 WoL 的机器。
 - 端口转发和 IPv6 DDNS 配合使用时，动态 IPv6 前缀变化不需要改转发规则（socat 监听通配地址），但外部访问需使用新的 IPv6 地址，DDNS 模块会自动同步 AAAA 记录。

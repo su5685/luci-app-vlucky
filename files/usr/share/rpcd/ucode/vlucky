@@ -240,6 +240,193 @@ function clear_sections(u, type_name) {
 		u.delete('vlucky', sid);
 }
 
+function read_backup(u) {
+	const g = u.get_all('vlucky', 'general') ?? {};
+	const records = [];
+	const forward = [];
+	const wol = [];
+
+	u.foreach('vlucky', 'record', (s) => push(records, {
+		rr: s.rr ?? '',
+		interface: s.interface ?? '',
+		suffix: s.suffix ?? '',
+		record_id: s.record_id ?? '',
+		enabled: s.enabled ?? '0'
+	}));
+
+	const c = u.get_all('vlucky', 'connlimit') ?? {};
+	let subs = c.subnet ?? [];
+	if (type(subs) == 'string')
+		subs = [subs];
+
+	u.foreach('vlucky', 'forward', (s) => push(forward, {
+		enabled: s.enabled ?? '0',
+		listen_port: s.listen_port ?? '',
+		target_ip: s.target_ip ?? '',
+		target_port: s.target_port ?? '',
+		proto: s.proto ?? 'tcp'
+	}));
+
+	u.foreach('vlucky', 'wol', (s) => push(wol, {
+		enabled: s.enabled ?? '0',
+		name: s.name ?? '',
+		mac: s.mac ?? '',
+		interface: s.interface ?? 'br-lan',
+		cron: s.cron ?? ''
+	}));
+
+	return {
+		format: 'vlucky-backup',
+		version: 1,
+		general: {
+			enabled: g.enabled ?? '0',
+			interval: g.interval ?? '10',
+			access_key_id: g.access_key_id ?? '',
+			access_key_secret: g.access_key_secret ?? '',
+			domain: g.domain ?? ''
+		},
+		records: records,
+		connlimit: {
+			limit: c.limit ?? '80',
+			subnets: subs
+		},
+		forward: forward,
+		wol: wol
+	};
+}
+
+function normalize_backup(b) {
+	const out = {
+		general: { enabled: '0', interval: '10', access_key_id: '', access_key_secret: '', domain: '' },
+		records: [],
+		connlimit: { limit: '80', subnets: [] },
+		forward: [],
+		wol: []
+	};
+
+	if (type(b) != 'object')
+		return { err: '备份内容不是有效的 JSON 对象' };
+	if (str(b.format) != 'vlucky-backup')
+		return { err: '不是 Vlucky 备份文件（缺少 format=vlucky-backup）' };
+	if (str(b.version) != '1')
+		return { err: '不支持的备份版本：' + str(b.version) };
+
+	const g = (type(b.general) == 'object') ? b.general : {};
+	let iv = +str(g.interval);
+	if (!(iv >= 1 && iv <= 1440))
+		iv = 10;
+	out.general = {
+		enabled: str(g.enabled) == '1' ? '1' : '0',
+		interval: '' + iv,
+		access_key_id: trimstr(g.access_key_id),
+		access_key_secret: trimstr(g.access_key_secret),
+		domain: trimstr(g.domain)
+	};
+
+	if (b.records != null && type(b.records) != 'array')
+		return { err: 'records 字段必须是数组' };
+	let idx = 0;
+	for (let r in (b.records ?? [])) {
+		idx = idx + 1;
+		if (type(r) != 'object')
+			return { err: `第 ${idx} 条 DNS 记录格式错误` };
+		const rr = trimstr(r.rr);
+		const iface = trimstr(r.interface);
+		const rid = trimstr(r.record_id);
+		if (rr == '' || iface == '' || rid == '')
+			return { err: `第 ${idx} 条 DNS 记录缺少主机记录（RR）、接口或记录 ID` };
+		if (!valid_iface(iface))
+			return { err: `第 ${idx} 条 DNS 记录的接口名无效：${iface}` };
+		if (match(rr, /\s/) || match(rid, /\s/))
+			return { err: `第 ${idx} 条 DNS 记录的主机记录或记录 ID 含有空白字符` };
+		push(out.records, {
+			rr: rr,
+			interface: iface,
+			suffix: trimstr(r.suffix),
+			record_id: rid,
+			enabled: str(r.enabled) == '1' ? '1' : '0'
+		});
+	}
+
+	const c = (type(b.connlimit) == 'object') ? b.connlimit : {};
+	let lim = +str(c.limit);
+	if (!(lim >= 1 && lim <= 100000))
+		return { err: '连接数上限无效（需为 1～100000 的整数）' };
+	out.connlimit.limit = '' + lim;
+	if (c.subnets != null && type(c.subnets) != 'array')
+		return { err: 'connlimit.subnets 字段必须是数组' };
+	let si = 0;
+	for (let s in (c.subnets ?? [])) {
+		si = si + 1;
+		const cidr = trimstr(s);
+		if (!valid_cidr(cidr))
+			return { err: `连接数限制第 ${si} 个网段格式错误：${cidr}` };
+		push(out.connlimit.subnets, cidr);
+	}
+
+	if (b.forward != null && type(b.forward) != 'array')
+		return { err: 'forward 字段必须是数组' };
+	const seen = {};
+	idx = 0;
+	for (let r in (b.forward ?? [])) {
+		idx = idx + 1;
+		if (type(r) != 'object')
+			return { err: `第 ${idx} 条端口转发规则格式错误` };
+		const lp = trimstr(r.listen_port);
+		const ip = trimstr(r.target_ip);
+		const tp = trimstr(r.target_port);
+		const pr = str(r.proto) == 'udp' ? 'udp' : 'tcp';
+		if (!valid_port(lp))
+			return { err: `第 ${idx} 条端口转发的监听端口无效：${lp}` };
+		if (!valid_ipv4(ip))
+			return { err: `第 ${idx} 条端口转发的内网 IP 无效：${ip}` };
+		if (!valid_port(tp))
+			return { err: `第 ${idx} 条端口转发的目标端口无效：${tp}` };
+		const key = pr + ':' + lp;
+		if (key in seen)
+			continue;
+		seen[key] = true;
+		push(out.forward, {
+			enabled: str(r.enabled) == '1' ? '1' : '0',
+			listen_port: lp,
+			target_ip: ip,
+			target_port: tp,
+			proto: pr
+		});
+	}
+
+	if (b.wol != null && type(b.wol) != 'array')
+		return { err: 'wol 字段必须是数组' };
+	idx = 0;
+	for (let d in (b.wol ?? [])) {
+		idx = idx + 1;
+		if (type(d) != 'object')
+			return { err: `第 ${idx} 台唤醒设备格式错误` };
+		const mac = trimstr(d.mac);
+		const iface = trimstr(d.interface) || 'br-lan';
+		const cron = trimstr(d.cron);
+		const name = trimstr(d.name);
+		if (mac == '' && name == '' && cron == '' && trimstr(d.interface) == '')
+			continue;
+		if (!valid_mac(mac))
+			return { err: `第 ${idx} 台唤醒设备的 MAC 地址无效：${mac}` };
+		if (!valid_iface(iface))
+			return { err: `第 ${idx} 台唤醒设备的接口名无效：${iface}` };
+		if (!valid_cron(cron))
+			return { err: `第 ${idx} 台唤醒设备的 cron 表达式无效：${cron}` };
+		push(out.wol, {
+			enabled: str(d.enabled) == '1' ? '1' : '0',
+			name: name,
+			mac: mac,
+			interface: iface,
+			cron: cron
+		});
+	}
+
+	return { err: '', data: out };
+}
+
+
 const methods = {
 	get_config: {
 		call: function() {
@@ -328,6 +515,116 @@ const methods = {
 			if (n > 8000)
 				content = substr(content, n - 8000);
 			return { ok: true, log: content };
+		}
+	},
+
+	export_config: {
+		call: function() {
+			return { ok: true, backup: read_backup(load_uci()) };
+		}
+	},
+
+	import_config: {
+		args: { data: '' },
+		call: function(request) {
+			const text = str((request.args ?? {}).data);
+			if (trim(text) == '')
+				return { ok: false, message: '请先粘贴备份内容或选择备份文件' };
+
+			let b;
+			try {
+				b = json(text);
+			} catch (e) {
+				return { ok: false, message: '备份内容不是有效的 JSON 文本（请检查是否粘贴完整）' };
+			}
+
+			const norm = normalize_backup(b);
+			if (norm.err != '')
+				return { ok: false, message: norm.err };
+
+			const d = norm.data;
+			const u = load_uci();
+
+			/* 先清空：删除除 general / connlimit 外的全部配置段，general 与 connlimit 随后整体覆盖 */
+			const olds = [];
+			u.foreach('vlucky', null, (s) => {
+				const t = str(s['.type']);
+				if (t != 'general' && t != 'connlimit')
+					push(olds, s['.name']);
+			});
+			for (let sid in olds)
+				u.delete('vlucky', sid);
+
+			if (u.get('vlucky', 'general') == null)
+				u.set('vlucky', 'general', 'general');
+			u.set('vlucky', 'general', 'enabled', d.general.enabled);
+			u.set('vlucky', 'general', 'interval', d.general.interval);
+			u.set('vlucky', 'general', 'access_key_id', d.general.access_key_id);
+			u.set('vlucky', 'general', 'access_key_secret', d.general.access_key_secret);
+			u.set('vlucky', 'general', 'domain', d.general.domain);
+
+			for (let r in d.records) {
+				const sid = u.add('vlucky', 'record');
+				u.set('vlucky', sid, 'rr', r.rr);
+				u.set('vlucky', sid, 'interface', r.interface);
+				u.set('vlucky', sid, 'suffix', r.suffix);
+				u.set('vlucky', sid, 'record_id', r.record_id);
+				u.set('vlucky', sid, 'enabled', r.enabled);
+			}
+			for (let r in d.forward) {
+				const sid = u.add('vlucky', 'forward');
+				u.set('vlucky', sid, 'enabled', r.enabled);
+				u.set('vlucky', sid, 'listen_port', r.listen_port);
+				u.set('vlucky', sid, 'target_ip', r.target_ip);
+				u.set('vlucky', sid, 'target_port', r.target_port);
+				u.set('vlucky', sid, 'proto', r.proto);
+			}
+			for (let w in d.wol) {
+				const sid = u.add('vlucky', 'wol');
+				u.set('vlucky', sid, 'enabled', w.enabled);
+				u.set('vlucky', sid, 'name', w.name);
+				u.set('vlucky', sid, 'mac', w.mac);
+				u.set('vlucky', sid, 'interface', w.interface);
+				u.set('vlucky', sid, 'cron', w.cron);
+			}
+			u.commit('vlucky');
+
+			/* 逐模块重新生效 */
+			const outs = [];
+			let ok = true;
+			let res;
+
+			const step = (out) => {
+				const t = trim(out);
+				if (t != '')
+					push(outs, t);
+			};
+
+			res = run(`${shellquote(SCHEDULE_SCRIPT)} restart 2>&1`);
+			if (res.code != 0) { ok = false; step(res.output); }
+
+			res = run(`${shellquote(FORWARD_SCRIPT)} apply 2>&1`);
+			if (res.code != 0) ok = false;
+			step(res.output);
+
+			if (length(d.connlimit.subnets) > 0) {
+				const csv = join(',', d.connlimit.subnets);
+				res = run(`${shellquote(CONNLIMIT_SCRIPT)} set ${shellquote(d.connlimit.limit)} ${shellquote(csv)} 2>&1`);
+			} else {
+				res = run(`${shellquote(CONNLIMIT_SCRIPT)} disable 2>&1`);
+			}
+			if (res.code != 0) ok = false;
+			step(res.output);
+
+			res = run(`${shellquote(WOL_SCRIPT)} apply 2>&1`);
+			if (res.code != 0) ok = false;
+			step(res.output);
+
+			const summary = `导入完成：DNS 记录 ${length(d.records)} 条，端口转发 ${length(d.forward)} 条，唤醒设备 ${length(d.wol)} 台，连接数限制 ${length(d.connlimit.subnets)} 个网段。`;
+			return {
+				ok: ok,
+				message: (ok ? summary : '已写入配置，但部分应用到运行态时失败：\n' + summary) + (length(outs) ? '\n' + join('\n', outs) : '')
+			};
 		}
 	},
 

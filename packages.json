@@ -24,6 +24,7 @@
       "usr/share/rpcd/acl.d/luci-app-vlucky.json",
       "usr/share/rpcd/ucode/vlucky",
       "www/luci-static/resources/view/vlucky/common.js",
+      "www/luci-static/resources/view/vlucky/backup.js",
       "www/luci-static/resources/view/vlucky/ddns.js",
       "www/luci-static/resources/view/vlucky/connlimit.js",
       "www/luci-static/resources/view/vlucky/forward.js",
@@ -33,20 +34,28 @@
   },
   "luci-app-vlucky-base": {
     "description": "Vlucky common UCI config, LuCI menu, rpcd ACL and ucode RPC backend",
-    "depends": ["luci-base"],
+    "depends": [
+      "luci-base"
+    ],
     "files": [
       "etc/config/vlucky",
       "lib/upgrade/keep.d/vlucky",
       "usr/share/luci/menu.d/luci-app-vlucky.json",
       "usr/share/rpcd/acl.d/luci-app-vlucky.json",
       "usr/share/rpcd/ucode/vlucky",
-      "www/luci-static/resources/view/vlucky/common.js"
+      "www/luci-static/resources/view/vlucky/common.js",
+      "www/luci-static/resources/view/vlucky/backup.js"
     ],
     "postinstall": "/etc/init.d/rpcd restart >/dev/null 2>&1\nexit 0"
   },
   "luci-app-vlucky-ddns": {
     "description": "Vlucky Aliyun IPv6 DDNS",
-    "depends": ["luci-app-vlucky-base", "curl", "openssl-util", "ip"],
+    "depends": [
+      "luci-app-vlucky-base",
+      "curl",
+      "openssl-util",
+      "ip"
+    ],
     "files": [
       "etc/init.d/vlucky",
       "usr/bin/vlucky-ddns",
@@ -56,7 +65,11 @@
   },
   "luci-app-vlucky-connlimit": {
     "description": "Vlucky fw4 UDP connection limit",
-    "depends": ["luci-app-vlucky-base", "firewall4", "kmod-nft-connlimit"],
+    "depends": [
+      "luci-app-vlucky-base",
+      "firewall4",
+      "kmod-nft-connlimit"
+    ],
     "files": [
       "usr/bin/vlucky-connlimit",
       "www/luci-static/resources/view/vlucky/connlimit.js"
@@ -64,7 +77,11 @@
   },
   "luci-app-vlucky-forward": {
     "description": "Vlucky socat IPv6 to IPv4 port forward",
-    "depends": ["luci-app-vlucky-base", "socat", "firewall4"],
+    "depends": [
+      "luci-app-vlucky-base",
+      "socat",
+      "firewall4"
+    ],
     "files": [
       "etc/init.d/vlucky-forward",
       "usr/bin/vlucky-forward",
@@ -74,7 +91,10 @@
   },
   "luci-app-vlucky-wol": {
     "description": "Vlucky Wake on LAN via etherwake",
-    "depends": ["luci-app-vlucky-base", "etherwake"],
+    "depends": [
+      "luci-app-vlucky-base",
+      "etherwake"
+    ],
     "files": [
       "usr/bin/vlucky-wol",
       "www/luci-static/resources/view/vlucky/wol.js"
