@@ -10,7 +10,7 @@ const SYNC_SCRIPT      = '/usr/bin/vlucky-ddns';
 const CONNLIMIT_SCRIPT = '/usr/bin/vlucky-connlimit';
 const NFTRULE_FILE     = '/etc/nftables.d/connlimit-rule.nft';
 const FORWARD_SCRIPT   = '/usr/bin/vlucky-forward';
-const NFT_FORWARD_FILE = '/etc/nftables.d/vlucky-forward.nft';
+const FW_FORWARD_RULES = 'uci -q show firewall | grep -q "^firewall\\.vlucky_forward_"';
 const WOL_SCRIPT       = '/usr/bin/vlucky-wol';
 const WOL_CRON_FILE    = '/etc/crontabs/vlucky-wol';
 
@@ -184,7 +184,7 @@ function read_forward(u) {
 	return {
 		ok: true,
 		rules: rules,
-		active: access(NFT_FORWARD_FILE) != null,
+		active: run(FW_FORWARD_RULES).code == 0,
 		socat: socat_count(),
 		global_ipv6: global_ipv6()
 	};

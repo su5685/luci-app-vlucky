@@ -72,7 +72,7 @@ return view.extend({
 
 			const lines = [];
 			lines.push(res.active
-				? '防火墙放行规则已生效：/etc/nftables.d/vlucky-forward.nft'
+				? '防火墙放行规则已生效（fw4 通信规则，端口已在 input 链放行）'
 				: '当前无生效的防火墙规则（没有启用的转发）');
 			lines.push(res.socat > 0
 				? 'socat 进程：运行中（' + res.socat + ' 个）'
