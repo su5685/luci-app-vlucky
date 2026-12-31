@@ -33,12 +33,12 @@ jobs:
             fi
           done
           test -s sdk.tar.zst
-          mkdir -p sdk
-          unzstd -c sdk.tar.zst | tar -x -C sdk --strip-components=1
+          mkdir -p /tmp/ow-sdk
+          unzstd -c sdk.tar.zst | tar -x -C /tmp/ow-sdk --strip-components=1
 
       - name: Prepare feeds and build apk
         run: |
-          cd sdk
+          cd /tmp/ow-sdk
           ./scripts/feeds update -a
           ./scripts/feeds install -a
           rm -rf package/luci-app-vlucky
@@ -51,7 +51,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: luci-app-vlucky-apk
-          path: sdk/bin/packages/**/luci-app-vlucky*.apk
+          path: /tmp/ow-sdk/bin/packages/**/luci-app-vlucky*.apk
           if-no-files-found: error
 
       - name: Publish apk to Release
@@ -65,4 +65,4 @@ jobs:
             Includes: Aliyun IPv6 DDNS, fw4 UDP Connlimit, socat IPv6 Port Forward, Wake on LAN.
 
             Install: `apk add --allow-untrusted /tmp/luci-app-vlucky_*.apk`
-          files: sdk/bin/packages/**/luci-app-vlucky*.apk
+          files: /tmp/ow-sdk/bin/packages/**/luci-app-vlucky*.apk
