@@ -1,17 +1,7 @@
 'use strict';
 'require baseclass';
 
-const NAV = [
-	{ id: 'ddns', path: 'admin/services/vlucky/ddns', title: '阿里云 IPv6 DDNS' },
-	{ id: 'connlimit', path: 'admin/services/vlucky/connlimit', title: 'UDP 连接数限制' },
-	{ id: 'forward', path: 'admin/services/vlucky/forward', title: '端口转发' },
-	{ id: 'wol', path: 'admin/services/vlucky/wol', title: '网络唤醒' }
-];
-
 const CSS = `
-.vlk-nav { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 14px; }
-.vlk-tab { padding: 5px 12px; border: 1px solid var(--border-color, #ccc); border-radius: 4px; text-decoration: none; color: var(--foreground, #222); }
-.vlk-tab.active { background: var(--secondary, #e8e8e8); font-weight: 500; }
 .vlk-row { display: flex; gap: 10px; align-items: center; margin: 8px 0; flex-wrap: wrap; }
 .vlk-row > label { min-width: 150px; }
 .vlk-table { width: 100%; border-collapse: collapse; margin: 8px 0; }
@@ -33,7 +23,7 @@ const CSS = `
 `;
 
 return baseclass.extend({
-	header(title, active) {
+	header(title) {
 		let style = document.getElementById('vlk-css');
 		if (!style) {
 			style = E('style', { 'id': 'vlk-css' });
@@ -41,14 +31,7 @@ return baseclass.extend({
 		}
 		style.textContent = CSS;
 
-		const nav = E('div', { 'class': 'vlk-nav' });
-		for (let item of NAV) {
-			const cls = (item.id == active) ? 'vlk-tab active' : 'vlk-tab';
-			nav.appendChild(E('a', { 'class': cls, 'href': L.url(item.path) }, item.title));
-		}
-
 		return E('div', { 'class': 'cbi-map' }, [
-			nav,
 			E('h2', { 'name': 'content' }, title)
 		]);
 	},

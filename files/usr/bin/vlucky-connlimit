@@ -7,16 +7,6 @@ export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 TARGET=/etc/nftables.d/connlimit-rule.nft
 BACKUP="${TARGET}.vlucky-bak"
 
-enabled=$(uci -q get vlucky.connlimit.enabled)
-limit=$(uci -q get vlucky.connlimit.limit)
-subnets=$(uci -q get vlucky.connlimit.subnet)
-
-case "$limit" in
-	''|*[!0-9]*) limit=80 ;;
-esac
-[ "$limit" -ge 1 ] 2>/dev/null || limit=80
-[ "$limit" -le 100000 ] 2>/dev/null || limit=100000
-
 gen_rule() {
 	local list=""
 	local s
@@ -150,11 +140,10 @@ disable_config() {
 }
 
 case "$1" in
-	apply|"") apply ;;
 	set) shift; set_config "$@" ;;
 	disable) disable_config ;;
 	*)
-		echo "Usage: $0 [apply|set <limit> <cidr[,cidr...]>|disable]"
+		echo "Usage: $0 [set <limit> <cidr[,cidr...]>|disable]"
 		exit 1
 		;;
 esac

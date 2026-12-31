@@ -27,11 +27,11 @@ return view.extend({
 	},
 
 	render(data) {
-		const root = vlk.header('Vlucky - UDP 连接数限制', 'connlimit');
-		const status = E('p', { 'class': 'vlk-hint', 'id': 'vlk-status' });
+		const root = vlk.header('Vlucky - UDP 连接数限制');
+		const status = E('p', { 'class': 'vlk-hint' });
 		const limit = E('input', { 'type': 'number', 'min': '1', 'max': '100000', 'value': '80' });
-		const tbody = E('tbody', { 'id': 'vlk-cl-rows' });
-		const empty = E('p', { 'class': 'vlk-hint', 'id': 'vlk-cl-empty' }, '尚未配置网段，请添加，例如 192.168.1.0/24');
+		const tbody = E('tbody');
+		const empty = E('p', { 'class': 'vlk-hint' }, '尚未配置网段，请添加，例如 192.168.1.0/24');
 		const out = E('pre', { 'class': 'vlk-output', 'id': 'vlk-output' });
 
 		function updateEmpty() {

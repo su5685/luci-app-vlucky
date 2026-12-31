@@ -120,7 +120,6 @@ function read_connlimit(u) {
 
 	return {
 		ok: true,
-		enabled: c.enabled ?? '0',
 		limit: c.limit ?? '80',
 		subnets: subs,
 		active: access(NFTRULE_FILE) != null
@@ -262,7 +261,6 @@ const methods = {
 
 			u.set('vlucky', 'general', 'enabled', a.enabled == '1' ? '1' : '0');
 			u.set('vlucky', 'general', 'interval', '' + interval);
-			u.set('vlucky', 'general', 'cron', '');
 			u.set('vlucky', 'general', 'access_key_id', trimstr(a.access_key_id));
 			u.set('vlucky', 'general', 'domain', trimstr(a.domain));
 
@@ -337,20 +335,16 @@ const methods = {
 		call: function() {
 			const links = run('ip -o link show 2>/dev/null').output;
 			const addrmap = parse_ipv6_addrs(run('ip -6 addr show scope global 2>/dev/null').output);
-			const info = {};
-			const order = [];
+			const seen = {};
+			const list = [];
 
 			for (let line in split(links, '\n')) {
 				const m = match(line, /^\d+:\s+([^:]+):/);
-				if (m && m[1] != 'lo' && !(m[1] in info)) {
-					info[m[1]] = (m[1] in addrmap) ? addrmap[m[1]] : [];
-					push(order, m[1]);
+				if (m && m[1] != 'lo' && !(m[1] in seen)) {
+					seen[m[1]] = true;
+					push(list, { name: m[1], ipv6: (m[1] in addrmap) ? addrmap[m[1]] : [] });
 				}
 			}
-
-			const list = [];
-			for (let name in order)
-				push(list, { name: name, ipv6: info[name] });
 
 			return { ok: true, interfaces: list };
 		}

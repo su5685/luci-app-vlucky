@@ -21,7 +21,7 @@ return view.extend({
 
 	render(data) {
 		const [cfg, rec, ifstate] = data;
-		const root = vlk.header('Vlucky - 阿里云 IPv6 DDNS', 'ddns');
+		const root = vlk.header('Vlucky - 阿里云 IPv6 DDNS');
 		let ifaces = (ifstate && ifstate.ok) ? (ifstate.interfaces || []) : [];
 		const out = E('pre', { 'class': 'vlk-output', 'id': 'vlk-output' });
 
@@ -64,8 +64,8 @@ return view.extend({
 		]);
 
 		/* 记录表 */
-		const tbody = E('tbody', { 'id': 'vlk-rows' });
-		const empty = E('p', { 'class': 'vlk-hint', 'id': 'vlk-empty' }, '暂无记录，点击「新增记录」创建。');
+		const tbody = E('tbody');
+		const empty = E('p', { 'class': 'vlk-hint' }, '暂无记录，点击「新增记录」创建。');
 
 		const table = E('table', { 'class': 'vlk-table' }, [
 			E('thead', {}, [E('tr', {}, [
@@ -147,8 +147,8 @@ return view.extend({
 			r = r || { rr: '', interface: '', suffix: '', record_id: '', enabled: '1' };
 			const tr = E('tr');
 
-			function cell(el, cls) {
-				const td = E('td', cls ? { 'class': cls } : {});
+			function cell(el) {
+				const td = E('td');
 				td.appendChild(el);
 				tr.appendChild(td);
 			}
@@ -167,7 +167,7 @@ return view.extend({
 			ifaceSel.onchange = () => updateIpv6(tr);
 			cell(ifaceSel);
 
-			cell(E('span', { 'class': 'vlk-ipv6' }), 'vlk-ipv6-cell');
+			cell(E('span', { 'class': 'vlk-ipv6' }));
 			updateIpv6(tr);
 
 			const suffix = vlk.input(r.suffix || '', 'vlk-suffix');

@@ -12,10 +12,10 @@ return view.extend({
 	},
 
 	render(data) {
-		const root = vlk.header('Vlucky - 端口转发（socat）', 'forward');
-		const status = E('p', { 'class': 'vlk-hint', 'id': 'vlk-status' });
-		const tbody = E('tbody', { 'id': 'vlk-fw-rows' });
-		const empty = E('p', { 'class': 'vlk-hint', 'id': 'vlk-fw-empty' }, '暂无转发规则，点击「新增转发」创建。');
+		const root = vlk.header('Vlucky - 端口转发（socat）');
+		const status = E('p', { 'class': 'vlk-hint' });
+		const tbody = E('tbody');
+		const empty = E('p', { 'class': 'vlk-hint' }, '暂无转发规则，点击「新增转发」创建。');
 		const out = E('pre', { 'class': 'vlk-output', 'id': 'vlk-output' });
 
 		function updateEmpty() {

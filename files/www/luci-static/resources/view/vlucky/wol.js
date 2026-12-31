@@ -13,10 +13,10 @@ return view.extend({
 	},
 
 	render(data) {
-		const root = vlk.header('Vlucky - 网络唤醒（etherwake）', 'wol');
-		const crontab = E('pre', { 'class': 'vlk-output', 'id': 'vlk-cron' });
-		const tbody = E('tbody', { 'id': 'vlk-wol-rows' });
-		const empty = E('p', { 'class': 'vlk-hint', 'id': 'vlk-wol-empty' }, '暂无设备，点击「新增设备」创建。');
+		const root = vlk.header('Vlucky - 网络唤醒（etherwake）');
+		const crontab = E('pre', { 'class': 'vlk-output' });
+		const tbody = E('tbody');
+		const empty = E('p', { 'class': 'vlk-hint' }, '暂无设备，点击「新增设备」创建。');
 		const out = E('pre', { 'class': 'vlk-output', 'id': 'vlk-output' });
 
 		function updateEmpty() {

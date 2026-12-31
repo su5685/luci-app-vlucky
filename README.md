@@ -60,16 +60,16 @@ make package/luci-app-vlucky/compile
 **完整安装（推荐，一次下载、一条命令）**：
 
 ```sh
-wget -O /tmp/luci-app-vlucky.apk https://github.com/su5685/luci-app-vlucky/releases/download/latest-apk/luci-app-vlucky_1.0.0-r22_all.apk
+wget -O /tmp/luci-app-vlucky.apk https://github.com/su5685/luci-app-vlucky/releases/download/latest-apk/luci-app-vlucky_1.0.0-r23_all.apk
 apk add --allow-untrusted /tmp/luci-app-vlucky.apk
 ```
 
 **按需只装某几个模块**（例如只装 DDNS 与 WOL；把需要的子包都下到 `/tmp` 再一次性安装）：
 
 ```sh
-apk add --allow-untrusted /tmp/luci-app-vlucky-base_1.0.0-r22_all.apk \
-  /tmp/luci-app-vlucky-ddns_1.0.0-r22_all.apk \
-  /tmp/luci-app-vlucky-wol_1.0.0-r22_all.apk
+apk add --allow-untrusted /tmp/luci-app-vlucky-base_1.0.0-r23_all.apk \
+  /tmp/luci-app-vlucky-ddns_1.0.0-r23_all.apk \
+  /tmp/luci-app-vlucky-wol_1.0.0-r23_all.apk
 ```
 
 菜单会根据已安装的模块自动显示对应页面（通过 `menu.d` 的 `depends.fs` 判断脚本是否存在）。若提示缺少依赖，先执行 `apk update`；若提示 `kmod-nft-connlimit` 不存在，说明该固件内核未开启对应选项或软件源不完整。
@@ -121,7 +121,7 @@ luci-app-vlucky/
 │   │   └── luci-app-vlucky.json               # rpcd ACL
 │   ├── usr/share/rpcd/ucode/vlucky            # ucode RPC 后端（替代 Lua controller）
 │   └── www/luci-static/resources/view/vlucky/
-│       ├── common.js                          # 顶部导航、样式与通用控件
+│       ├── common.js                          # 页面标题、样式与通用控件
 │       ├── ddns.js                            # 阿里云 IPv6 DDNS
 │       ├── connlimit.js                       # UDP 连接数限制
 │       ├── forward.js                         # 端口转发
