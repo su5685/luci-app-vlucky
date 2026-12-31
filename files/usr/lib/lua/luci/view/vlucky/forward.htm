@@ -1,0 +1,201 @@
+<% local api_base = luci.dispatcher.build_url("admin", "services", "vlucky", "api") %>
+<div class="cbi-map">
+	<h2 name="content"><%= _("Vlucky - Port Forward (socat)") %></h2>
+
+	<div class="cbi-section">
+		<h3><%= _("Status") %></h3>
+		<div class="cbi-section-node">
+			<p id="vlk-fw-status" class="vlk-hint"></p>
+			<p class="vlk-hint"><%= _("Forwards router IPv6 ports to internal IPv4 hosts via socat. Firewall4 input rules are added/removed automatically on save.") %></p>
+		</div>
+	</div>
+
+	<div class="cbi-section">
+		<h3><%= _("Forward rules") %></h3>
+		<div class="cbi-section-node">
+			<table class="vlk-table">
+				<thead>
+					<tr>
+						<th><%= _("Enable") %></th>
+						<th><%= _("IPv6 listen port") %></th>
+						<th><%= _("Protocol") %></th>
+						<th><%= _("Target IPv4") %></th>
+						<th><%= _("Target port") %></th>
+						<th></th>
+					</tr>
+				</thead>
+				<tbody id="vlk-fw-rows"></tbody>
+			</table>
+			<p class="vlk-hint" id="vlk-fw-empty"><%= _("No forward rules yet. Click Add forward to create one.") %></p>
+			<div class="vlk-actions">
+				<button class="btn" id="vlk-fw-add" type="button"><%= _("Add forward") %></button>
+				<button class="btn cbi-button-action" id="vlk-fw-save" type="button"><%= _("Save & apply") %></button>
+			</div>
+			<pre id="vlk-fw-output" class="vlk-output"></pre>
+		</div>
+	</div>
+</div>
+
+<style>
+.vlk-table { width: 100%; border-collapse: collapse; margin: 8px 0; }
+.vlk-table th, .vlk-table td { padding: 6px; text-align: left; border-bottom: 1px solid var(--border-color, #ccc); }
+.vlk-table input, .vlk-table select { width: 100%; box-sizing: border-box; min-width: 70px; }
+.vlk-table .vlk-port { min-width: 90px; }
+.vlk-table .vlk-ip { min-width: 140px; }
+.vlk-actions { display: flex; gap: 8px; align-items: center; margin: 12px 0; flex-wrap: wrap; }
+.vlk-output { min-height: 70px; max-height: 240px; overflow: auto; background: var(--background, #fff); color: var(--foreground, #222); border: 1px solid var(--border-color, #ccc); border-radius: 4px; padding: 8px; font-family: var(--font-mono, monospace); font-size: 12px; white-space: pre-wrap; }
+.vlk-hint { font-size: 12px; opacity: .7; margin: 6px 0 0; }
+</style>
+
+<script>
+(function () {
+	var API = '<%= api_base %>';
+
+	function out(text) {
+		document.getElementById('vlk-fw-output').textContent = text;
+	}
+
+	function updateEmpty() {
+		var n = document.getElementById('vlk-fw-rows').rows.length;
+		document.getElementById('vlk-fw-empty').style.display = n ? 'none' : '';
+	}
+
+	function addRow(rule) {
+		rule = rule || { enabled: '1', listen_port: '', proto: 'tcp', target_ip: '', target_port: '' };
+		var tr = document.createElement('tr');
+
+		function cell(el) {
+			var td = document.createElement('td');
+			td.appendChild(el);
+			tr.appendChild(td);
+		}
+
+		var sel = document.createElement('select');
+		sel.name = 'enabled';
+		[['1', 'Yes'], ['0', 'No']].forEach(function (o) {
+			var op = document.createElement('option');
+			op.value = o[0];
+			op.textContent = o[1];
+			sel.appendChild(op);
+		});
+		sel.value = rule.enabled === '1' ? '1' : '0';
+		cell(sel);
+
+		var lp = document.createElement('input');
+		lp.type = 'text';
+		lp.name = 'listen_port';
+		lp.className = 'vlk-port';
+		lp.placeholder = '5555';
+		lp.value = rule.listen_port || '';
+		cell(lp);
+
+		var pr = document.createElement('select');
+		pr.name = 'proto';
+		[['tcp', 'TCP'], ['udp', 'UDP']].forEach(function (o) {
+			var op = document.createElement('option');
+			op.value = o[0];
+			op.textContent = o[1];
+			pr.appendChild(op);
+		});
+		pr.value = rule.proto === 'udp' ? 'udp' : 'tcp';
+		cell(pr);
+
+		var ip = document.createElement('input');
+		ip.type = 'text';
+		ip.name = 'target_ip';
+		ip.className = 'vlk-ip';
+		ip.placeholder = '192.168.10.225';
+		ip.value = rule.target_ip || '';
+		cell(ip);
+
+		var tp = document.createElement('input');
+		tp.type = 'text';
+		tp.name = 'target_port';
+		tp.className = 'vlk-port';
+		tp.placeholder = '3389';
+		tp.value = rule.target_port || '';
+		cell(tp);
+
+		var del = document.createElement('button');
+		del.type = 'button';
+		del.className = 'btn cbi-button-negative';
+		del.textContent = 'X';
+		del.onclick = function () {
+			tr.remove();
+			updateEmpty();
+		};
+		cell(del);
+
+		document.getElementById('vlk-fw-rows').appendChild(tr);
+		updateEmpty();
+	}
+
+	function save() {
+		var pairs = [];
+		var seen = {};
+		var rows = document.getElementById('vlk-fw-rows').rows;
+
+		for (var i = 0; i < rows.length; i++) {
+			var tr = rows[i];
+			var en = tr.querySelector('[name="enabled"]').value;
+			var lp = tr.querySelector('[name="listen_port"]').value.trim();
+			var pr = tr.querySelector('[name="proto"]').value;
+			var ip = tr.querySelector('[name="target_ip"]').value.trim();
+			var tp = tr.querySelector('[name="target_port"]').value.trim();
+
+			if (!lp && !ip && !tp) continue;
+
+			if (!/^\d+$/.test(lp) || +lp < 1 || +lp > 65535) {
+				out('Invalid IPv6 listen port: ' + lp);
+				return;
+			}
+			if (!/^\d+$/.test(tp) || +tp < 1 || +tp > 65535) {
+				out('Invalid target port: ' + tp);
+				return;
+			}
+			if (!/^(\d{1,3}\.){3}\d{1,3}$/.test(ip) || ip.split('.').some(function (n) { return +n > 255; })) {
+				out('Invalid target IPv4: ' + ip);
+				return;
+			}
+			var key = pr + ':' + lp;
+			if (seen[key]) {
+				out('Duplicate listen port: ' + lp + ' (' + pr + ')');
+				return;
+			}
+			seen[key] = true;
+
+			pairs.push(['enabled', en], ['listen_port', lp],
+				['target_ip', ip], ['target_port', tp], ['proto', pr]);
+		}
+
+		fetch(API + '/forward', {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+			body: pairs.map(function (p) {
+				return encodeURIComponent(p[0]) + '=' + encodeURIComponent(p[1]);
+			}).join('&')
+		}).then(function (r) { return r.json(); }).then(function (res) {
+			out((res.ok ? 'Applied.\n' : 'Apply failed.\n') + (res.message || ''));
+			load();
+		}).catch(function (e) {
+			out('Request error: ' + e);
+		});
+	}
+
+	function load() {
+		fetch(API + '/forward').then(function (r) { return r.json(); }).then(function (res) {
+			if (!res.ok) return;
+			document.getElementById('vlk-fw-rows').innerHTML = '';
+			(res.rules || []).forEach(addRow);
+			updateEmpty();
+			document.getElementById('vlk-fw-status').textContent = res.active
+				? '<%= _("Firewall input rules active: /etc/nftables.d/vlucky-forward.nft") %>'
+				: '<%= _("No active firewall rules (no enabled forward)") %>';
+		});
+	}
+
+	document.getElementById('vlk-fw-add').onclick = function () { addRow(); };
+	document.getElementById('vlk-fw-save').onclick = save;
+	load();
+})();
+</script>

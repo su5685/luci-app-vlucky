@@ -9,6 +9,8 @@ local SCHEDULE_SCRIPT = "/etc/init.d/vlucky"
 local SYNC_SCRIPT     = "/usr/bin/vlucky-ddns"
 local CONNLIMIT_SCRIPT = "/usr/bin/vlucky-connlimit"
 local NFTRULE_FILE     = "/etc/nftables.d/connlimit-rule.nft"
+local FORWARD_SCRIPT   = "/usr/bin/vlucky-forward"
+local NFT_FORWARD_FILE = "/etc/nftables.d/vlucky-forward.nft"
 
 local function respond(tbl)
 	http.prepare_content("application/json")
@@ -32,6 +34,25 @@ local function valid_cron(expr)
 		end
 	end
 	return parts == 5
+end
+
+local function valid_ipv4(v)
+	local a, b, c, d = tostring(v or ""):match("^(%d+)%.(%d+)%.(%d+)%.(%d+)$")
+	if not a then
+		return false
+	end
+	for _, part in ipairs({ a, b, c, d }) do
+		local n = tonumber(part)
+		if not n or n > 255 then
+			return false
+		end
+	end
+	return true
+end
+
+local function valid_port(v)
+	local n = tonumber(v)
+	return n and n >= 1 and n <= 65535 and math.floor(n) == n
 end
 
 local function valid_cidr(v)
@@ -58,11 +79,14 @@ function index()
 		_("Aliyun IPv6 DDNS"), 10).leaf = true
 	entry({"admin", "services", "vlucky", "connlimit"}, template("vlucky/connlimit"),
 		_("UDP Connlimit"), 20).leaf = true
+	entry({"admin", "services", "vlucky", "forward"}, template("vlucky/forward"),
+		_("Port Forward"), 30).leaf = true
 	entry({"admin", "services", "vlucky", "api", "config"},      call("api_config")).leaf = true
 	entry({"admin", "services", "vlucky", "api", "records"},     call("api_records")).leaf = true
 	entry({"admin", "services", "vlucky", "api", "sync"},        call("api_sync")).leaf = true
 	entry({"admin", "services", "vlucky", "api", "interfaces"},  call("api_interfaces")).leaf = true
 	entry({"admin", "services", "vlucky", "api", "connlimit"},   call("api_connlimit")).leaf = true
+	entry({"admin", "services", "vlucky", "api", "forward"},     call("api_forward")).leaf = true
 end
 
 function api_config()
@@ -255,5 +279,71 @@ function api_connlimit()
 		limit   = c.limit or "80",
 		subnets = subs,
 		active  = fs.access(NFTRULE_FILE) and true or false
+	})
+end
+
+function api_forward()
+	if http.getenv("REQUEST_METHOD") == "POST" then
+		local ens    = http.formvalue("enabled", true)
+		local ports  = http.formvalue("listen_port", true)
+		local ips    = http.formvalue("target_ip", true)
+		local tports = http.formvalue("target_port", true)
+		local protos = http.formvalue("proto", true)
+		local n = type(ports) == "table" and #ports or (ports and 1 or 0)
+
+		local olds = {}
+		uci:foreach("vlucky", "forward", function(s)
+			olds[#olds + 1] = s[".name"]
+		end)
+		for _, sid in ipairs(olds) do
+			uci:delete("vlucky", sid)
+		end
+
+		local seen, idx = {}, 0
+		for i = 1, n do
+			local lp = trim(type(ports)  == "table" and ports[i]  or ports)
+			local ip = trim(type(ips)    == "table" and ips[i]    or ips)
+			local tp = trim(type(tports) == "table" and tports[i] or tports)
+			local pr = trim(type(protos) == "table" and protos[i] or protos)
+			local en = type(ens) == "table" and ens[i] or ens
+			pr = (pr == "udp") and "udp" or "tcp"
+
+			if valid_port(lp) and valid_ipv4(ip) and valid_port(tp) then
+				local key = pr .. ":" .. lp
+				if not seen[key] then
+					seen[key] = true
+					idx = idx + 1
+					local sid = uci:add("vlucky", "forward")
+					uci:set("vlucky", sid, "enabled", en == "1" and "1" or "0")
+					uci:set("vlucky", sid, "listen_port", lp)
+					uci:set("vlucky", sid, "target_ip", ip)
+					uci:set("vlucky", sid, "target_port", tp)
+					uci:set("vlucky", sid, "proto", pr)
+				end
+			end
+		end
+		uci:commit("vlucky")
+
+		local rc  = sys.call(FORWARD_SCRIPT .. " apply >/tmp/vlucky-forward.log 2>&1")
+		local msg = trim(fs.readfile("/tmp/vlucky-forward.log") or "")
+		local ok  = (type(rc) == "number" and rc == 0) or (rc == true)
+		respond({ ok = ok, message = msg })
+		return
+	end
+
+	local rules = {}
+	uci:foreach("vlucky", "forward", function(s)
+		rules[#rules + 1] = {
+			enabled     = s.enabled or "0",
+			listen_port = s.listen_port or "",
+			target_ip   = s.target_ip or "",
+			target_port = s.target_port or "",
+			proto       = s.proto or "tcp"
+		}
+	end)
+	respond({
+		ok     = true,
+		rules  = rules,
+		active = fs.access(NFT_FORWARD_FILE) and true or false
 	})
 end
