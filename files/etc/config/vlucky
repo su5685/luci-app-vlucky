@@ -5,3 +5,7 @@ config general 'general'
 	option access_key_id ''
 	option access_key_secret ''
 	option domain ''
+
+config connlimit 'connlimit'
+	option enabled '0'
+	option limit '80'

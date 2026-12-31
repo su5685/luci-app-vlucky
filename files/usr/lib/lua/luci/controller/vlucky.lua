@@ -7,6 +7,8 @@ local http = require "luci.http"
 
 local SCHEDULE_SCRIPT = "/etc/init.d/vlucky"
 local SYNC_SCRIPT     = "/usr/bin/vlucky-ddns"
+local CONNLIMIT_SCRIPT = "/usr/bin/vlucky-connlimit"
+local NFTRULE_FILE     = "/etc/nftables.d/connlimit-rule.nft"
 
 local function respond(tbl)
 	http.prepare_content("application/json")
@@ -32,13 +34,35 @@ local function valid_cron(expr)
 	return parts == 5
 end
 
+local function valid_cidr(v)
+	local ip, mask = tostring(v or ""):match("^(%d+%.%d+%.%d+%.%d+)/(%d+)$")
+	if not ip then
+		return false
+	end
+	local m = tonumber(mask)
+	if not m or m < 0 or m > 32 then
+		return false
+	end
+	for part in ip:gmatch("%d+") do
+		local n = tonumber(part)
+		if not n or n > 255 then
+			return false
+		end
+	end
+	return true
+end
+
 function index()
-	entry({"admin", "services", "vlucky"}, template("vlucky/main"),
-		_("Vlucky - Aliyun IPv6 DDNS"), 90).leaf = true
-	entry({"admin", "services", "vlucky", "api", "config"},     call("api_config")).leaf = true
-	entry({"admin", "services", "vlucky", "api", "records"},    call("api_records")).leaf = true
-	entry({"admin", "services", "vlucky", "api", "sync"},       call("api_sync")).leaf = true
-	entry({"admin", "services", "vlucky", "api", "interfaces"}, call("api_interfaces")).leaf = true
+	entry({"admin", "services", "vlucky"}, firstchild(), _("Vlucky"), 90)
+	entry({"admin", "services", "vlucky", "ddns"}, template("vlucky/main"),
+		_("Aliyun IPv6 DDNS"), 10).leaf = true
+	entry({"admin", "services", "vlucky", "connlimit"}, template("vlucky/connlimit"),
+		_("UDP Connlimit"), 20).leaf = true
+	entry({"admin", "services", "vlucky", "api", "config"},      call("api_config")).leaf = true
+	entry({"admin", "services", "vlucky", "api", "records"},     call("api_records")).leaf = true
+	entry({"admin", "services", "vlucky", "api", "sync"},        call("api_sync")).leaf = true
+	entry({"admin", "services", "vlucky", "api", "interfaces"},  call("api_interfaces")).leaf = true
+	entry({"admin", "services", "vlucky", "api", "connlimit"},   call("api_connlimit")).leaf = true
 end
 
 function api_config()
@@ -173,4 +197,63 @@ function api_interfaces()
 		list[#list + 1] = { name = name, ipv6 = info[name] }
 	end
 	respond({ ok = true, interfaces = list })
+end
+
+function api_connlimit()
+	if http.getenv("REQUEST_METHOD") == "POST" then
+		local enabled = http.formvalue("enabled") == "1" and "1" or "0"
+		local limit = tonumber(http.formvalue("limit")) or 80
+		if limit < 1 or limit > 100000 then
+			limit = 80
+		end
+
+		local raw = http.formvalue("subnet", true)
+		local inputs = {}
+		if type(raw) == "table" then
+			inputs = raw
+		elseif raw then
+			inputs = { raw }
+		end
+
+		local clean, seen = {}, {}
+		for _, s in ipairs(inputs) do
+			s = trim(s)
+			if valid_cidr(s) and not seen[s] then
+				seen[s] = true
+				clean[#clean + 1] = s
+			end
+		end
+
+		if not uci:get("vlucky", "connlimit") then
+			uci:add("vlucky", "connlimit", "connlimit")
+		end
+		uci:set("vlucky", "connlimit", "enabled", enabled)
+		uci:set("vlucky", "connlimit", "limit", tostring(limit))
+		uci:delete("vlucky", "connlimit", "subnet")
+		for _, s in ipairs(clean) do
+			uci:add("vlucky", "connlimit", "subnet", s)
+		end
+		uci:commit("vlucky")
+
+		local rc = sys.call(CONNLIMIT_SCRIPT .. " apply >/tmp/vlucky-connlimit.log 2>&1")
+		local msg = trim(fs.readfile("/tmp/vlucky-connlimit.log") or "")
+		local ok = (type(rc) == "number" and rc == 0) or (rc == true)
+		respond({ ok = ok, message = msg, enabled = enabled,
+			limit = tostring(limit), subnets = clean })
+		return
+	end
+
+	local c = uci:get_all("vlucky", "connlimit") or {}
+	local subs = c.subnet
+	if type(subs) == "string" then
+		subs = { subs }
+	end
+	subs = subs or {}
+	respond({
+		ok      = true,
+		enabled = c.enabled or "0",
+		limit   = c.limit or "80",
+		subnets = subs,
+		active  = fs.access(NFTRULE_FILE) and true or false
+	})
 end

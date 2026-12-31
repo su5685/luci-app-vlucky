@@ -1,0 +1,162 @@
+<% local api_base = luci.dispatcher.build_url("admin", "services", "vlucky", "api") %>
+<div class="cbi-map">
+	<h2 name="content"><%= _("Vlucky - UDP Connlimit") %></h2>
+
+	<div class="cbi-section">
+		<h3><%= _("Status") %></h3>
+		<div class="cbi-section-node">
+			<p id="vlk-status" class="vlk-hint"></p>
+			<p class="vlk-hint"><%= _("Requires firewall4 and kmod-nft-connlimit. Only UDP packets in FORWARD are limited; LAN to router itself is not affected.") %></p>
+		</div>
+	</div>
+
+	<div class="cbi-section">
+		<h3><%= _("Limit settings") %></h3>
+		<div class="cbi-section-node">
+			<label>
+				<input type="checkbox" id="vlk-cl-enabled" />
+				<%= _("Enable UDP connection limit") %>
+			</label>
+			<div class="vlk-row">
+				<label><%= _("Max UDP connections per IP") %></label>
+				<input type="number" id="vlk-cl-limit" min="1" max="100000" value="80" />
+			</div>
+			<p class="vlk-hint"><%= _("Applied per source IP on new UDP connections in the forward direction.") %></p>
+		</div>
+	</div>
+
+	<div class="cbi-section">
+		<h3><%= _("Limited subnets (IPv4 CIDR)") %></h3>
+		<div class="cbi-section-node">
+			<table class="vlk-table">
+				<thead>
+					<tr>
+						<th><%= _("Subnet") %></th>
+						<th></th>
+					</tr>
+				</thead>
+				<tbody id="vlk-cl-rows"></tbody>
+			</table>
+			<p class="vlk-hint" id="vlk-cl-empty"><%= _("No subnets configured. Add one, e.g. 192.168.1.0/24") %></p>
+			<div class="vlk-actions">
+				<button class="btn" id="vlk-cl-add" type="button"><%= _("Add subnet") %></button>
+				<button class="btn cbi-button-action" id="vlk-cl-save" type="button"><%= _("Save & apply") %></button>
+			</div>
+			<pre id="vlk-cl-output" class="vlk-output"></pre>
+		</div>
+	</div>
+</div>
+
+<style>
+.vlk-row { display: flex; gap: 10px; align-items: center; margin: 8px 0; flex-wrap: wrap; }
+.vlk-row > label { min-width: 200px; }
+.vlk-table { width: 100%; border-collapse: collapse; margin: 8px 0; }
+.vlk-table th, .vlk-table td { padding: 6px; text-align: left; border-bottom: 1px solid var(--border-color, #ccc); }
+.vlk-table input { width: 100%; box-sizing: border-box; }
+.vlk-actions { display: flex; gap: 8px; align-items: center; margin: 12px 0; flex-wrap: wrap; }
+.vlk-output { min-height: 70px; max-height: 240px; overflow: auto; background: var(--background, #fff); color: var(--foreground, #222); border: 1px solid var(--border-color, #ccc); border-radius: 4px; padding: 8px; font-family: var(--font-mono, monospace); font-size: 12px; white-space: pre-wrap; }
+.vlk-hint { font-size: 12px; opacity: .7; margin: 6px 0 0; }
+</style>
+
+<script>
+(function () {
+	var API = '<%= api_base %>';
+
+	function out(text) {
+		document.getElementById('vlk-cl-output').textContent = text;
+	}
+
+	function updateEmpty() {
+		var n = document.getElementById('vlk-cl-rows').rows.length;
+		document.getElementById('vlk-cl-empty').style.display = n ? 'none' : '';
+	}
+
+	function addRow(value) {
+		var tr = document.createElement('tr');
+		var td1 = document.createElement('td');
+		var inp = document.createElement('input');
+		inp.type = 'text';
+		inp.name = 'subnet';
+		inp.placeholder = '192.168.1.0/24';
+		inp.value = value || '';
+		td1.appendChild(inp);
+		tr.appendChild(td1);
+
+		var td2 = document.createElement('td');
+		var del = document.createElement('button');
+		del.type = 'button';
+		del.className = 'btn cbi-button-negative';
+		del.textContent = 'X';
+		del.onclick = function () {
+			tr.remove();
+			updateEmpty();
+		};
+		td2.appendChild(del);
+		tr.appendChild(td2);
+
+		document.getElementById('vlk-cl-rows').appendChild(tr);
+		updateEmpty();
+	}
+
+	function readRows() {
+		var list = [];
+		Array.prototype.forEach.call(document.getElementById('vlk-cl-rows').rows, function (tr) {
+			var v = tr.querySelector('[name="subnet"]').value.trim();
+			if (v) list.push(v);
+		});
+		return list;
+	}
+
+	function save() {
+		var subnets = readRows();
+		var invalid = subnets.filter(function (s) {
+			return !/^(\d{1,3}\.){3}\d{1,3}\/\d{1,2}$/.test(s);
+		});
+		if (invalid.length) {
+			out('Invalid subnet format: ' + invalid.join(', '));
+			return;
+		}
+		var limit = parseInt(document.getElementById('vlk-cl-limit').value, 10);
+		if (!limit || limit < 1 || limit > 100000) {
+			out('Limit must be between 1 and 100000');
+			return;
+		}
+
+		var pairs = [], i;
+		pairs.push(['enabled', document.getElementById('vlk-cl-enabled').checked ? '1' : '0']);
+		pairs.push(['limit', String(limit)]);
+		for (i = 0; i < subnets.length; i++) pairs.push(['subnet', subnets[i]]);
+
+		fetch(API + '/connlimit', {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+			body: pairs.map(function (p) {
+				return encodeURIComponent(p[0]) + '=' + encodeURIComponent(p[1]);
+			}).join('&')
+		}).then(function (r) { return r.json(); }).then(function (res) {
+			out((res.ok ? 'Applied.\n' : 'Apply failed.\n') + (res.message || ''));
+			load();
+		}).catch(function (e) {
+			out('Request error: ' + e);
+		});
+	}
+
+	function load() {
+		fetch(API + '/connlimit').then(function (r) { return r.json(); }).then(function (res) {
+			if (!res.ok) return;
+			document.getElementById('vlk-cl-enabled').checked = res.enabled === '1';
+			document.getElementById('vlk-cl-limit').value = res.limit || '80';
+			document.getElementById('vlk-cl-rows').innerHTML = '';
+			(res.subnets || []).forEach(addRow);
+			updateEmpty();
+			document.getElementById('vlk-status').textContent = res.active
+				? '<%= _("Rule file active: /etc/nftables.d/connlimit-rule.nft") %>'
+				: '<%= _("Rule file inactive (limit disabled or no subnet set)") %>';
+		});
+	}
+
+	document.getElementById('vlk-cl-add').onclick = function () { addRow(); };
+	document.getElementById('vlk-cl-save').onclick = save;
+	load();
+})();
+</script>
