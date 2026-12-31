@@ -60,16 +60,16 @@ make package/luci-app-vlucky/compile
 **完整安装（推荐，一次下载、一条命令）**：
 
 ```sh
-wget -O /tmp/luci-app-vlucky.apk https://github.com/su5685/luci-app-vlucky/releases/download/latest-apk/luci-app-vlucky_1.0.0-r19_all.apk
+wget -O /tmp/luci-app-vlucky.apk https://github.com/su5685/luci-app-vlucky/releases/download/latest-apk/luci-app-vlucky_1.0.0-r20_all.apk
 apk add --allow-untrusted /tmp/luci-app-vlucky.apk
 ```
 
 **按需只装某几个模块**（例如只装 DDNS 与 WOL；把需要的子包都下到 `/tmp` 再一次性安装）：
 
 ```sh
-apk add --allow-untrusted /tmp/luci-app-vlucky-base_1.0.0-r19_all.apk \
-  /tmp/luci-app-vlucky-ddns_1.0.0-r19_all.apk \
-  /tmp/luci-app-vlucky-wol_1.0.0-r19_all.apk
+apk add --allow-untrusted /tmp/luci-app-vlucky-base_1.0.0-r20_all.apk \
+  /tmp/luci-app-vlucky-ddns_1.0.0-r20_all.apk \
+  /tmp/luci-app-vlucky-wol_1.0.0-r20_all.apk
 ```
 
 菜单会根据已安装的模块自动显示对应页面（通过 `menu.d` 的 `depends.fs` 判断脚本是否存在）。若提示缺少依赖，先执行 `apk update`；若提示 `kmod-nft-connlimit` 不存在，说明该固件内核未开启对应选项或软件源不完整。
@@ -96,7 +96,7 @@ apk add --allow-untrusted /tmp/luci-app-vlucky-base_1.0.0-r19_all.apk \
 
 - **配置段**：DDNS 保存只改 `general`/`record`；Connlimit 只改 `connlimit`；Forward 只重建 `forward`；WOL 只重建 `wol`。DDNS 定时运行时对 UCI 只读。
 - **定时任务**：DDNS 与 WOL 分别写入 `/etc/crontabs/vlucky` 和 `/etc/crontabs/vlucky-wol`。OpenWrt 的 `crond -c /etc/crontabs` 会扫描目录下全部文件，两者共存且都不会污染 root 的 crontab。保存任一模块重启 cron 时，另一份 crontab 仍会被读取。
-- **防火墙规则**：Connlimit 生成 `chain connlimit_forward`（hook forward，priority 1，nftables.d include）；Forward 通过 `uci` 维护 `/etc/config/firewall` 中专属的 `vlucky_forward_tcp` / `vlucky_forward_udp` 通信规则，使放行规则进入 fw4 自身 input 链，避免被 fw4 默认 `policy drop` 覆盖。两者都带 `fw4 check` 失败自动回滚；只删除/重建自己前缀的规则段，不影响用户其他防火墙规则。
+- **防火墙规则**：Connlimit 生成 `chain connlimit_forward`（hook forward，priority 1，nftables.d include）；Forward 通过 `uci` 维护 `/etc/config/firewall` 中专属的 `vlucky_forward_tcp` / `vlucky_forward_udp` 通信规则（`src=wan`、入站 IPv6、目标为本设备、按协议放行监听端口），使放行规则进入 fw4 自身 input 链，避免被 fw4 默认 `policy drop` 覆盖。两者都带 `fw4 check` 失败自动回滚；只删除/重建自己前缀的规则段，不影响用户其他防火墙规则。
 - **进程与启动**：`/etc/init.d/vlucky`（START=95，管 DDNS cron）与 `/etc/init.d/vlucky-forward`（START=96，procd 管 socat）是不同服务；`postinst` 自动 enable 这两个服务并生成 WOL 默认定时规则。
 - **RPC 后端**：所有模块共用 `/usr/share/rpcd/ucode/vlucky` 一个 ucode 插件、一个 ACL 组 `luci-app-vlucky`，各方法彼此独立，无全局可变状态（每次调用重新加载 UCI cursor）。`luci-app-vlucky-base` 的 `postinst` 会自动 `/etc/init.d/rpcd restart`，无需重启路由器即可注册新的 ubus 对象与 ACL。
 - **唯一边界情况**：UCI 提交是「整份配置读进内存再写回」，若在**同一瞬间**分别在两个页面点保存，后提交的进程可能覆盖先提交的段改动。人工逐页操作不会触发；如需规避，避免并发保存即可。

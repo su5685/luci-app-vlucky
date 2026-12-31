@@ -10,9 +10,17 @@ FW_BAK=/tmp/vlucky-firewall.bak
 OLD_NFT=/etc/nftables.d/vlucky-forward.nft
 
 clean_rules() {
-	local sid
+	local sid name
 	for sid in $(uci -q show firewall | awk -F'[.=]' '$1=="firewall" && $2 ~ /^vlucky_forward_/ {print $2}' | sort -u); do
 		uci -q delete "firewall.$sid"
+	done
+	# 一并清理用户此前手工添加的同名规则，避免升级后出现重复条目
+	for sid in $(uci -q show firewall | awk -F'[.=]' '$1=="firewall" && $3=="name" {print $2}' | sort -u); do
+		name=$(uci -q get "firewall.$sid.name")
+		case "$name" in
+			'Vlucky Forward IPv6 TCP'|'Vlucky Forward IPv6 UDP')
+				uci -q delete "firewall.$sid" ;;
+		esac
 	done
 }
 
@@ -44,6 +52,7 @@ gen_rules() {
 	if [ -n "$tcp_ports" ]; then
 		uci -q set firewall.vlucky_forward_tcp=rule
 		uci -q set firewall.vlucky_forward_tcp.name='Vlucky Forward IPv6 TCP'
+		uci -q set firewall.vlucky_forward_tcp.src='wan'
 		uci -q set firewall.vlucky_forward_tcp.family='ipv6'
 		uci -q set firewall.vlucky_forward_tcp.proto='tcp'
 		uci -q set firewall.vlucky_forward_tcp.dest_port="$tcp_ports"
@@ -53,6 +62,7 @@ gen_rules() {
 	if [ -n "$udp_ports" ]; then
 		uci -q set firewall.vlucky_forward_udp=rule
 		uci -q set firewall.vlucky_forward_udp.name='Vlucky Forward IPv6 UDP'
+		uci -q set firewall.vlucky_forward_udp.src='wan'
 		uci -q set firewall.vlucky_forward_udp.family='ipv6'
 		uci -q set firewall.vlucky_forward_udp.proto='udp'
 		uci -q set firewall.vlucky_forward_udp.dest_port="$udp_ports"
