@@ -1,12 +1,15 @@
-name: Build OpenWrt package (apk / ipk)
+name: Build OpenWrt apk
 
 on:
   workflow_dispatch:
   push:
     branches: [ main ]
 
+permissions:
+  contents: write
+
 jobs:
-  apk:
+  build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -20,10 +23,16 @@ jobs:
 
       - name: Download OpenWrt 25.12 SDK
         run: |
-          BASE="https://downloads.openwrt.org/releases/25.12.1/targets/x86/64/"
-          SDK_FILE=$(curl -fsSL "$BASE" | grep -o 'openwrt-sdk-25\.12\.1-x86-64[^"]*\.tar\.zst' | head -1)
-          test -n "$SDK_FILE"
-          curl -fsSL "${BASE}${SDK_FILE}" -o sdk.tar.zst
+          SDK_FILE="openwrt-sdk-25.12.1-x86-64_gcc-14.3.0_musl.Linux-x86_64.tar.zst"
+          for base in \
+            "https://mirrors.tuna.tsinghua.edu.cn/openwrt/releases/25.12.1/targets/x86/64/" \
+            "https://downloads.openwrt.org/releases/25.12.1/targets/x86/64/"; do
+            echo "Trying $base"
+            if curl -fL --connect-timeout 20 --max-time 600 "${base}${SDK_FILE}" -o sdk.tar.zst; then
+              break
+            fi
+          done
+          test -s sdk.tar.zst
           mkdir -p sdk
           unzstd -c sdk.tar.zst | tar -x -C sdk --strip-components=1
 
@@ -41,45 +50,19 @@ jobs:
       - name: Upload apk artifact
         uses: actions/upload-artifact@v4
         with:
-          name: luci-app-vlucky-apk-25.12
+          name: luci-app-vlucky-apk
           path: sdk/bin/packages/**/luci-app-vlucky*.apk
           if-no-files-found: error
 
-  ipk:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Install build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y build-essential clang flex bison g++ gawk \
-            gettext git libncurses5-dev libssl-dev python3 rsync unzip \
-            zlib1g-dev file xz-utils zstd
-
-      - name: Download OpenWrt 24.10 SDK
-        run: |
-          BASE="https://downloads.openwrt.org/releases/24.10.0/targets/x86/64/"
-          SDK_FILE=$(curl -fsSL "$BASE" | grep -o 'openwrt-sdk-24\.10\.0-x86-64[^"]*\.tar\.zst' | head -1)
-          test -n "$SDK_FILE"
-          curl -fsSL "${BASE}${SDK_FILE}" -o sdk.tar.zst
-          mkdir -p sdk
-          unzstd -c sdk.tar.zst | tar -x -C sdk --strip-components=1
-
-      - name: Prepare feeds and build ipk
-        run: |
-          cd sdk
-          ./scripts/feeds update -a
-          ./scripts/feeds install -a
-          rm -rf package/luci-app-vlucky
-          cp -r "$GITHUB_WORKSPACE" package/luci-app-vlucky
-          rm -rf package/luci-app-vlucky/.git package/luci-app-vlucky/.github
-          make defconfig
-          make package/luci-app-vlucky/compile V=s
-
-      - name: Upload ipk artifact
-        uses: actions/upload-artifact@v4
+      - name: Publish apk to Release
+        uses: softprops/action-gh-release@v2
         with:
-          name: luci-app-vlucky-ipk-24.10
-          path: sdk/bin/packages/**/luci-app-vlucky*.ipk
-          if-no-files-found: error
+          tag_name: latest-apk
+          name: luci-app-vlucky (APK)
+          body: |
+            OpenWrt 25.12+ `.apk` package (`PKGARCH:=all`), built from `main`.
+
+            Includes: Aliyun IPv6 DDNS, fw4 UDP Connlimit, socat IPv6 Port Forward, Wake on LAN.
+
+            Install: `apk add --allow-untrusted /tmp/luci-app-vlucky_*.apk`
+          files: sdk/bin/packages/**/luci-app-vlucky*.apk
