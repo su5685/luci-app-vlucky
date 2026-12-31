@@ -6,7 +6,7 @@
 
 ## 功能一览
 
-菜单路径：**服务 → Vlucky**（同时在 **系统 → Vlucky** 提供相同入口，两处指向同一套配置）
+菜单路径：**系统 → Vlucky**
 
 | 模块 | 菜单 | 对应原脚本/命令 | 主要功能 |
 | --- | --- | --- | --- |
@@ -61,21 +61,21 @@ make package/luci-app-vlucky/compile
 **完整安装（推荐，一次下载、一条命令）**：
 
 ```sh
-wget -O /tmp/luci-app-vlucky.apk https://github.com/su5685/luci-app-vlucky/releases/download/latest-apk/luci-app-vlucky_1.0.0-r26_all.apk
+wget -O /tmp/luci-app-vlucky.apk https://github.com/su5685/luci-app-vlucky/releases/download/latest-apk/luci-app-vlucky_1.0.0-r27_all.apk
 apk add --allow-untrusted /tmp/luci-app-vlucky.apk
 ```
 
 **按需只装某几个模块**（例如只装 DDNS 与 WOL；把需要的子包都下到 `/tmp` 再一次性安装）：
 
 ```sh
-apk add --allow-untrusted /tmp/luci-app-vlucky-base_1.0.0-r26_all.apk \
-  /tmp/luci-app-vlucky-ddns_1.0.0-r26_all.apk \
-  /tmp/luci-app-vlucky-wol_1.0.0-r26_all.apk
+apk add --allow-untrusted /tmp/luci-app-vlucky-base_1.0.0-r27_all.apk \
+  /tmp/luci-app-vlucky-ddns_1.0.0-r27_all.apk \
+  /tmp/luci-app-vlucky-wol_1.0.0-r27_all.apk
 ```
 
 菜单会根据已安装的模块自动显示对应页面（通过 `menu.d` 的 `depends.fs` 判断脚本是否存在）。若提示缺少依赖，先执行 `apk update`；若提示 `kmod-nft-connlimit` 不存在，说明该固件内核未开启对应选项或软件源不完整。
 
-安装后在 LuCI **服务 → Vlucky**（或 **系统 → Vlucky**）下配置：
+安装后在 LuCI **系统 → Vlucky** 下配置：
 
 - **阿里云 IPv6 DDNS**：填 AccessKey ID / Secret、域名，添加解析记录（主机记录 RR、来源接口、IPv6 后缀、阿里云记录 ID），设置定时开关与更新间隔（支持 1/5/10/15/30/60 分钟）；点「立即同步」先保存再同步并查看执行结果；「查看运行日志」可看 `/tmp/vlucky-ddns.log` 中每次定时/手动执行记录。Secret 留空表示保持原值，仅保存在设备本地 UCI。
 - **UDP 连接数限制**：默认无规则；设置每源 IP UDP 连接上限并添加 IPv4 CIDR 网段后点「保存并生效」，会先删除原有网段与规则文件再按当前内容重新生成并重启防火墙；点「关闭并生效」清除规则、清空网段并重启防火墙。
@@ -176,7 +176,7 @@ tail -n 20 /tmp/vlucky-ddns.log         # 应出现新的 [时间] === Aliyun IP
 
 ## 配置备份与恢复（导出 / 导入）
 
-菜单位置：**服务 → Vlucky → 配置备份**（或 **系统 → Vlucky → 配置备份**）。
+菜单位置：**系统 → Vlucky → 配置备份**。
 
 - **导出配置**：点「生成备份」读取 `/etc/config/vlucky` 全部段落地生成 JSON（`format=vlucky-backup`、`version=1`），包含：
   - `general`：DDNS 开关、间隔、AccessKey ID / **Secret**、域名
