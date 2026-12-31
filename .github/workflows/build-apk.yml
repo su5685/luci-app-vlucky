@@ -44,8 +44,8 @@ jobs:
           rm -rf package/luci-app-vlucky
           cp -r "$GITHUB_WORKSPACE" package/luci-app-vlucky
           rm -rf package/luci-app-vlucky/.git package/luci-app-vlucky/.github
-          make defconfig
-          make package/luci-app-vlucky/compile V=s
+          make -j$(nproc) defconfig
+          make -j$(nproc) package/luci-app-vlucky/compile
 
       - name: Upload apk artifact
         uses: actions/upload-artifact@v4

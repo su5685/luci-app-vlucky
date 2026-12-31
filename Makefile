@@ -12,7 +12,7 @@ define Package/luci-app-vlucky
 	CATEGORY:=LuCI
 	SUBMENU:=3. Applications
 	TITLE:=Vlucky - Aliyun IPv6 DDNS, Connlimit, Port Forward & Wake on LAN
-	DEPENDS:=+luci-base +luci-compat +luci-mod-admin-full +cron +curl +ca-certificates +openssl-util +iproute2 +firewall4 +kmod-nft-connlimit +socat +etherwake
+	DEPENDS:=+luci-base +luci-compat +luci-mod-admin-full +curl +ca-certificates +openssl-util +ip-tiny +firewall4 +kmod-nft-connlimit +socat +etherwake
 	PKGARCH:=all
 endef
 
