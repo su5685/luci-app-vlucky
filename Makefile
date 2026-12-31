@@ -12,7 +12,7 @@ define Package/luci-app-vlucky
 	CATEGORY:=LuCI
 	SUBMENU:=3. Applications
 	TITLE:=Vlucky - Aliyun IPv6 DDNS
-	DEPENDS:=+luci-base +luci-mod-admin-full +cron +curl +openssl-util +iproute2
+	DEPENDS:=+luci-base +luci-mod-admin-full +cron +curl +ca-certificates +openssl-util +iproute2
 	PKGARCH:=all
 endef
 

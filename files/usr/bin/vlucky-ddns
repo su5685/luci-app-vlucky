@@ -2,6 +2,8 @@
 # Aliyun IPv6 DDNS - driven by /etc/config/vlucky
 # Keeps the original AliDNS HMAC-SHA1 signing flow; config moved to UCI.
 
+export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+
 ACCESS_KEY_ID="$(uci -q get vlucky.general.access_key_id)"
 ACCESS_KEY_SECRET="$(uci -q get vlucky.general.access_key_secret)"
 DOMAIN="$(uci -q get vlucky.general.domain)"
