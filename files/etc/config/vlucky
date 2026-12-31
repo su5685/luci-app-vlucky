@@ -1,7 +1,6 @@
 config general 'general'
 	option enabled '0'
 	option interval '10'
-	option cron ''
 	option access_key_id ''
 	option access_key_secret ''
 	option domain ''

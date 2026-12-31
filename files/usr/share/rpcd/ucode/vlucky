@@ -89,7 +89,6 @@ function read_config(u) {
 		ok: true,
 		enabled: g.enabled ?? '0',
 		interval: g.interval ?? '10',
-		cron: g.cron ?? '',
 		access_key_id: g.access_key_id ?? '',
 		domain: g.domain ?? '',
 		has_secret: (g.access_key_secret != null && g.access_key_secret != '')
@@ -177,7 +176,7 @@ const methods = {
 
 	set_config: {
 		args: {
-			enabled: '', interval: '', cron: '', access_key_id: '',
+			enabled: '', interval: '', access_key_id: '',
 			access_key_secret: '', clear_secret: '', domain: ''
 		},
 		call: function(request) {
@@ -189,7 +188,7 @@ const methods = {
 
 			u.set('vlucky', 'general', 'enabled', a.enabled == '1' ? '1' : '0');
 			u.set('vlucky', 'general', 'interval', '' + interval);
-			u.set('vlucky', 'general', 'cron', valid_cron(a.cron) ? trimstr(a.cron) : '');
+			u.set('vlucky', 'general', 'cron', '');
 			u.set('vlucky', 'general', 'access_key_id', trimstr(a.access_key_id));
 			u.set('vlucky', 'general', 'domain', trimstr(a.domain));
 
@@ -261,9 +260,21 @@ const methods = {
 			}
 
 			for (let line in split(addrs, '\n')) {
-				const m = match(line, /^\d+:\s+([^:]+):\s+inet6\s+([^\s/]+)/);
-				if (m && (m[1] in info))
-					push(info[m[1]], m[2]);
+				const im = match(line, /^\d+:\s+([^:]+):/);
+				if (!im || !(im[1] in info))
+					continue;
+
+				/* ip -o 会把接口属性与多个 inet6 地址拼在同一行，用 \ 分隔 */
+				const parts = split(line, 'inet6 ');
+				let n = 0;
+				for (let part in parts) {
+					n = n + 1;
+					if (n == 1)
+						continue;
+					const am = match(part, /^([0-9A-Fa-f:]+)\/\d+\s+scope global/);
+					if (am)
+						push(info[im[1]], am[1]);
+				}
 			}
 
 			const list = [];

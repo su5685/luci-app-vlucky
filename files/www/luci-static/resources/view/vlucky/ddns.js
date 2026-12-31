@@ -6,7 +6,7 @@
 const callGetConfig = rpc.declare({ object: 'vlucky', method: 'get_config' });
 const callSetConfig = rpc.declare({
 	object: 'vlucky', method: 'set_config',
-	params: ['enabled', 'interval', 'cron', 'access_key_id', 'access_key_secret', 'clear_secret', 'domain']
+	params: ['enabled', 'interval', 'access_key_id', 'access_key_secret', 'clear_secret', 'domain']
 });
 const callGetRecords = rpc.declare({ object: 'vlucky', method: 'get_records' });
 const callSetRecords = rpc.declare({ object: 'vlucky', method: 'set_records', params: ['records'] });
@@ -30,16 +30,12 @@ return view.extend({
 			[['5', '5'], ['10', '10'], ['15', '15'], ['30', '30'], ['60', '60']],
 			(cfg && cfg.interval) || '10'
 		);
-		const cron = vlk.input((cfg && cfg.cron) || '');
-		cron.placeholder = '*/10 * * * *';
-
 		const timing = vlk.section('定时更新', [
 			E('label', {}, [enabled, ' 开启定时更新']),
 			E('div', { 'class': 'vlk-row' }, [
-				E('label', {}, '更新间隔（分钟）'), interval,
-				E('label', {}, '或自定义 cron'), cron
+				E('label', {}, '更新间隔（分钟）'), interval
 			]),
-			E('p', { 'class': 'vlk-hint' }, '自定义 cron 优先于间隔；留空则使用上面的间隔。')
+			E('p', { 'class': 'vlk-hint' }, '按所选间隔自动同步（例如 10 分钟对应 */10 * * * *）。')
 		]);
 
 		/* 凭据 */
@@ -65,9 +61,9 @@ return view.extend({
 
 		const table = E('table', { 'class': 'vlk-table' }, [
 			E('thead', {}, [E('tr', {}, [
-				E('th', {}, '启用'), E('th', {}, 'RR'),
+				E('th', {}, '启用'), E('th', {}, '主机记录（RR）'),
 				E('th', {}, 'IPv6 来源接口'), E('th', {}, '接口当前 IPv6'),
-				E('th', {}, '后缀'), E('th', {}, 'Record ID'), E('th', {}, '')
+				E('th', {}, '后缀'), E('th', {}, '阿里云记录 ID'), E('th', {}, '')
 			])]),
 			tbody
 		]);
@@ -118,6 +114,17 @@ return view.extend({
 			sel.value = selected || '';
 		}
 
+		const noIpv6 = E('p', { 'class': 'vlk-hint' },
+			'未检测到全局 IPv6 地址：请确认路由器已获取到 IPv6 前缀（如光猫/上级路由已下发），或点「刷新接口」重试。');
+
+		function updateNoIpv6() {
+			let any = false;
+			for (let info of ifaces)
+				if (info.ipv6 && info.ipv6.length)
+					any = true;
+			noIpv6.style.display = any ? 'none' : '';
+		}
+
 		function refreshInterfaceUI() {
 			for (let i = 0; i < tbody.rows.length; i++) {
 				const tr = tbody.rows[i];
@@ -125,6 +132,7 @@ return view.extend({
 				fillIfaceSelect(sel, sel.value);
 				updateIpv6(tr);
 			}
+			updateNoIpv6();
 		}
 
 		function addRow(r) {
@@ -190,7 +198,6 @@ return view.extend({
 			return callSetConfig(
 				enabled.checked ? '1' : '0',
 				interval.value,
-				cron.value.trim(),
 				ak.value.trim(),
 				sk.value,
 				clearSk.checked ? '1' : '0',
@@ -217,6 +224,9 @@ return view.extend({
 		}
 
 		const records = vlk.section('DNS 解析记录', [
+			E('p', { 'class': 'vlk-hint' },
+				'主机记录（RR）即域名前缀，如 @、www、su02，与上方「域名」拼成完整域名；阿里云记录 ID 可在阿里云 DNS 控制台的记录列表查看。'),
+			noIpv6,
 			table, empty,
 			E('div', { 'class': 'vlk-actions' }, [
 				vlk.button('新增记录', '', () => addRow()),
@@ -248,6 +258,7 @@ return view.extend({
 		for (let r of ((rec && rec.records) || []))
 			addRow(r);
 		updateEmpty();
+		updateNoIpv6();
 
 		return root;
 	}
