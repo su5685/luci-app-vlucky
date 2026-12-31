@@ -2,7 +2,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-vlucky
 PKG_VERSION:=1.0.0
-PKG_RELEASE:=23
+PKG_RELEASE:=24
 PKG_MAINTAINER:=Vlucky
 
 include $(INCLUDE_DIR)/package.mk
@@ -26,6 +26,8 @@ define Package/luci-app-vlucky/postinst
 /etc/init.d/vlucky enable >/dev/null 2>&1
 /etc/init.d/vlucky restart >/dev/null 2>&1
 /etc/init.d/vlucky-forward enable >/dev/null 2>&1
+/etc/init.d/vlucky-forward restart >/dev/null 2>&1
+[ -n "$$(uci -q get vlucky.connlimit.subnet)" ] && /usr/bin/vlucky-connlimit set "$$(uci -q get vlucky.connlimit.limit)" "$$(uci -q get vlucky.connlimit.subnet)" >/dev/null 2>&1
 /usr/bin/vlucky-wol apply >/dev/null 2>&1
 exit 0
 endef
@@ -115,6 +117,9 @@ define Package/luci-app-vlucky/install
 	$(INSTALL_DIR) $(1)/etc/config
 	$(CP) ./files/etc/config/vlucky $(1)/etc/config/vlucky
 
+	$(INSTALL_DIR) $(1)/lib/upgrade/keep.d
+	$(CP) ./files/lib/upgrade/keep.d/vlucky $(1)/lib/upgrade/keep.d/vlucky
+
 	$(INSTALL_DIR) $(1)/etc/init.d
 	$(INSTALL_BIN) ./files/etc/init.d/vlucky $(1)/etc/init.d/vlucky
 	$(INSTALL_BIN) ./files/etc/init.d/vlucky-forward $(1)/etc/init.d/vlucky-forward
@@ -141,6 +146,9 @@ endef
 define Package/luci-app-vlucky-base/install
 	$(INSTALL_DIR) $(1)/etc/config
 	$(CP) ./files/etc/config/vlucky $(1)/etc/config/vlucky
+
+	$(INSTALL_DIR) $(1)/lib/upgrade/keep.d
+	$(CP) ./files/lib/upgrade/keep.d/vlucky $(1)/lib/upgrade/keep.d/vlucky
 
 	$(INSTALL_DIR) $(1)/usr/share/luci/menu.d
 	$(CP) ./files/usr/share/luci/menu.d/luci-app-vlucky.json $(1)/usr/share/luci/menu.d/
@@ -188,6 +196,7 @@ endef
 define Package/luci-app-vlucky-forward/postinst
 #!/bin/sh
 /etc/init.d/vlucky-forward enable >/dev/null 2>&1
+/etc/init.d/vlucky-forward restart >/dev/null 2>&1
 exit 0
 endef
 

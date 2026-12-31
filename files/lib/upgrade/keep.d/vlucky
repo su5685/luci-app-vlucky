@@ -1,0 +1,3 @@
+# Files preserved across sysupgrade ("keep settings") by luci-app-vlucky
+/etc/config/vlucky
+/etc/nftables.d/connlimit-rule.nft
