@@ -35,45 +35,70 @@ jobs:
           unzstd -c sdk.tar.zst | tar -x -C /tmp/ow-sdk --strip-components=1
           test -x /tmp/ow-sdk/staging_dir/host/bin/apk
 
-      - name: Build apk with OpenWrt apk tool
+      - name: Build apk packages with OpenWrt apk tool
         run: |
           set -e
           VER=$(sed -n 's/^PKG_VERSION:=//p' "$GITHUB_WORKSPACE/Makefile")
           REL=$(sed -n 's/^PKG_RELEASE:=//p' "$GITHUB_WORKSPACE/Makefile")
           VERSION="${VER}-r${REL}"
-          PKG=/tmp/vlucky-pkg
-          rm -rf "$PKG" && mkdir -p "$PKG"
-          cp -r "$GITHUB_WORKSPACE/files/." "$PKG/"
-          chmod 0755 "$PKG/etc/init.d/"* "$PKG/usr/bin/"*
-          cat > /tmp/vlucky-post-install <<'EOF'
-          #!/bin/sh
-          /etc/init.d/vlucky-forward enable >/dev/null 2>&1
-          /usr/bin/vlucky-wol apply >/dev/null 2>&1
-          exit 0
-          EOF
-          chmod 0755 /tmp/vlucky-post-install
-          DEPS=$(sed -n '/^[[:space:]]*DEPENDS:=/{s/.*DEPENDS:=//;s/\\//g;s/+/ /g;p;}' "$GITHUB_WORKSPACE/Makefile" | tr -s ' ' | sed 's/^ //;s/ $//')
-          echo "Building luci-app-vlucky_${VERSION}_all.apk"
-          echo "Depends: $DEPS"
-          sudo /tmp/ow-sdk/staging_dir/host/bin/apk mkpkg \
-            --info "name:luci-app-vlucky" \
-            --info "version:${VERSION}" \
-            --info "description:LuCI frontend for Aliyun IPv6 DDNS, fw4 UDP connection limit, socat IPv6 port forward and Wake on LAN" \
-            --info "arch:noarch" \
-            --info "license:MIT" \
-            --info "origin:luci-app-vlucky" \
-            --info "maintainer:Vlucky" \
-            --script "post-install:/tmp/vlucky-post-install" \
-            --info "depends:${DEPS}" \
-            --files "$PKG" \
-            --output "/tmp/luci-app-vlucky_${VERSION}_all.apk"
-          ls -lh /tmp/luci-app-vlucky_*.apk
+          python3 - "$VERSION" <<'PY'
+          import json, os, shutil, subprocess, sys
+
+          version = sys.argv[1]
+          manifest = json.load(open('packages.json', encoding='utf-8'))
+          apk = '/tmp/ow-sdk/staging_dir/host/bin/apk'
+
+          for name, spec in manifest.items():
+              pkg = '/tmp/vlucky-pkg-' + name
+              shutil.rmtree(pkg, ignore_errors=True)
+              os.makedirs(pkg, exist_ok=True)
+
+              for rel in spec.get('files', []):
+                  src = os.path.join('files', rel)
+                  dst = os.path.join(pkg, rel)
+                  os.makedirs(os.path.dirname(dst), exist_ok=True)
+                  shutil.copy2(src, dst)
+                  if rel.startswith('etc/init.d/') or rel.startswith('usr/bin/'):
+                      os.chmod(dst, 0o755)
+                  elif rel.startswith('usr/share/rpcd/ucode/'):
+                      os.chmod(dst, 0o644)
+
+              info = [
+                  'name:' + name,
+                  'version:' + version,
+                  'description:' + spec['description'],
+                  'arch:noarch',
+                  'license:MIT',
+                  'origin:luci-app-vlucky',
+                  'maintainer:Vlucky',
+              ]
+              if spec.get('depends'):
+                  info.append('depends:' + ' '.join(spec['depends']))
+
+              cmd = [apk, 'mkpkg']
+              for item in info:
+                  cmd += ['--info', item]
+
+              if spec.get('postinstall'):
+                  script = '/tmp/vlucky-post-' + name
+                  with open(script, 'w', encoding='utf-8') as f:
+                      f.write('#!/bin/sh\n' + spec['postinstall'] + '\n')
+                  os.chmod(script, 0o755)
+                  cmd += ['--script', 'post-install:' + script]
+
+              out = '/tmp/%s_%s_all.apk' % (name, version)
+              cmd += ['--files', pkg, '--output', out]
+              print('Building', name, 'depends:', spec.get('depends', []))
+              subprocess.check_call(cmd)
+
+          PY
+          ls -lh /tmp/luci-app-vlucky*_all.apk
 
       - name: Upload apk artifact
         uses: actions/upload-artifact@v4
         with:
           name: luci-app-vlucky-apk
-          path: /tmp/luci-app-vlucky_*.apk
+          path: /tmp/luci-app-vlucky*_all.apk
           if-no-files-found: error
 
       - name: Publish apk to Release
@@ -82,9 +107,16 @@ jobs:
           tag_name: latest-apk
           name: luci-app-vlucky (APK)
           body: |
-            OpenWrt 25.12+ `.apk` package (`PKGARCH:=all`), built from `main`.
+            OpenWrt 25.12+ `.apk` packages (`PKGARCH:=all`), native JS + ucode LuCI, **no `luci-compat` / no Lua**.
 
-            Includes: Aliyun IPv6 DDNS, fw4 UDP Connlimit, socat IPv6 Port Forward, Wake on LAN.
+            **推荐完整安装**：`luci-app-vlucky_1.0.0-r8_all.apk`（元包，自动拉起 4 个模块）
 
-            Install: `apk add --allow-untrusted /tmp/luci-app-vlucky_*.apk`
-          files: /tmp/luci-app-vlucky_*.apk
+            也可按需单独安装子包：
+            - `luci-app-vlucky-base`（公共配置 + ucode RPC）
+            - `luci-app-vlucky-ddns`（curl + openssl-util + ip）
+            - `luci-app-vlucky-connlimit`（firewall4 + kmod-nft-connlimit）
+            - `luci-app-vlucky-forward`（socat + firewall4）
+            - `luci-app-vlucky-wol`（etherwake）
+
+            安装：`apk add --allow-untrusted /tmp/luci-app-vlucky_1.0.0-r8_all.apk`
+          files: /tmp/luci-app-vlucky*_all.apk

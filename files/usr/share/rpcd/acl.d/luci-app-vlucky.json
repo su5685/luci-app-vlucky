@@ -1,0 +1,29 @@
+{
+  "luci-app-vlucky": {
+    "description": "Grant access to Vlucky DDNS, Connlimit, Port Forward and Wake on LAN",
+    "read": {
+      "ubus": {
+        "vlucky": [
+          "get_config", "set_config",
+          "get_records", "set_records",
+          "sync", "get_interfaces",
+          "get_connlimit", "set_connlimit",
+          "get_forward", "set_forward",
+          "get_wol", "set_wol", "wake"
+        ]
+      }
+    },
+    "write": {
+      "ubus": {
+        "vlucky": [
+          "get_config", "set_config",
+          "get_records", "set_records",
+          "sync", "get_interfaces",
+          "get_connlimit", "set_connlimit",
+          "get_forward", "set_forward",
+          "get_wol", "set_wol", "wake"
+        ]
+      }
+    }
+  }
+}

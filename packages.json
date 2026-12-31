@@ -1,0 +1,59 @@
+{
+  "luci-app-vlucky": {
+    "description": "Vlucky all modules: Aliyun IPv6 DDNS, fw4 UDP Connlimit, socat IPv6 Port Forward, Wake on LAN (25.12+ native JS/ucode)",
+    "depends": [
+      "luci-app-vlucky-ddns",
+      "luci-app-vlucky-connlimit",
+      "luci-app-vlucky-forward",
+      "luci-app-vlucky-wol"
+    ],
+    "files": []
+  },
+  "luci-app-vlucky-base": {
+    "description": "Vlucky common UCI config, LuCI menu, rpcd ACL and ucode RPC backend",
+    "depends": ["luci-base"],
+    "files": [
+      "etc/config/vlucky",
+      "usr/share/luci/menu.d/luci-app-vlucky.json",
+      "usr/share/rpcd/acl.d/luci-app-vlucky.json",
+      "usr/share/rpcd/ucode/vlucky",
+      "www/luci-static/resources/view/vlucky/common.js"
+    ]
+  },
+  "luci-app-vlucky-ddns": {
+    "description": "Vlucky Aliyun IPv6 DDNS",
+    "depends": ["luci-app-vlucky-base", "curl", "openssl-util", "ip"],
+    "files": [
+      "etc/init.d/vlucky",
+      "usr/bin/vlucky-ddns",
+      "www/luci-static/resources/view/vlucky/ddns.js"
+    ]
+  },
+  "luci-app-vlucky-connlimit": {
+    "description": "Vlucky fw4 UDP connection limit",
+    "depends": ["luci-app-vlucky-base", "firewall4", "kmod-nft-connlimit"],
+    "files": [
+      "usr/bin/vlucky-connlimit",
+      "www/luci-static/resources/view/vlucky/connlimit.js"
+    ]
+  },
+  "luci-app-vlucky-forward": {
+    "description": "Vlucky socat IPv6 to IPv4 port forward",
+    "depends": ["luci-app-vlucky-base", "socat", "firewall4"],
+    "files": [
+      "etc/init.d/vlucky-forward",
+      "usr/bin/vlucky-forward",
+      "www/luci-static/resources/view/vlucky/forward.js"
+    ],
+    "postinstall": "/etc/init.d/vlucky-forward enable >/dev/null 2>&1\nexit 0"
+  },
+  "luci-app-vlucky-wol": {
+    "description": "Vlucky Wake on LAN via etherwake",
+    "depends": ["luci-app-vlucky-base", "etherwake"],
+    "files": [
+      "usr/bin/vlucky-wol",
+      "www/luci-static/resources/view/vlucky/wol.js"
+    ],
+    "postinstall": "/usr/bin/vlucky-wol apply >/dev/null 2>&1\nexit 0"
+  }
+}

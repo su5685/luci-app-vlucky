@@ -1,0 +1,61 @@
+{
+  "admin/services/vlucky": {
+    "title": "Vlucky",
+    "order": 90,
+    "action": {
+      "type": "firstchild"
+    }
+  },
+  "admin/services/vlucky/ddns": {
+    "title": "阿里云 IPv6 DDNS",
+    "order": 10,
+    "action": {
+      "type": "view",
+      "path": "vlucky/ddns"
+    },
+    "depends": {
+      "fs": {
+        "/usr/bin/vlucky-ddns": "executable"
+      }
+    }
+  },
+  "admin/services/vlucky/connlimit": {
+    "title": "UDP 连接数限制",
+    "order": 20,
+    "action": {
+      "type": "view",
+      "path": "vlucky/connlimit"
+    },
+    "depends": {
+      "fs": {
+        "/usr/bin/vlucky-connlimit": "executable"
+      }
+    }
+  },
+  "admin/services/vlucky/forward": {
+    "title": "端口转发",
+    "order": 30,
+    "action": {
+      "type": "view",
+      "path": "vlucky/forward"
+    },
+    "depends": {
+      "fs": {
+        "/usr/bin/vlucky-forward": "executable"
+      }
+    }
+  },
+  "admin/services/vlucky/wol": {
+    "title": "网络唤醒",
+    "order": 40,
+    "action": {
+      "type": "view",
+      "path": "vlucky/wol"
+    },
+    "depends": {
+      "fs": {
+        "/usr/bin/vlucky-wol": "executable"
+      }
+    }
+  }
+}

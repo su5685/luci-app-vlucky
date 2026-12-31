@@ -1,0 +1,120 @@
+'use strict';
+'require view';
+'require rpc';
+'require view.vlucky.common as vlk';
+
+const callGet = rpc.declare({ object: 'vlucky', method: 'get_connlimit' });
+const callSet = rpc.declare({
+	object: 'vlucky', method: 'set_connlimit',
+	params: ['enabled', 'limit', 'subnets']
+});
+
+return view.extend({
+	load() {
+		return callGet();
+	},
+
+	render(data) {
+		const root = vlk.header('Vlucky - UDP 连接数限制', 'connlimit');
+		const status = E('p', { 'class': 'vlk-hint', 'id': 'vlk-status' });
+		const enabled = E('input', { 'type': 'checkbox' });
+		const limit = E('input', { 'type': 'number', 'min': '1', 'max': '100000', 'value': '80' });
+		const tbody = E('tbody', { 'id': 'vlk-cl-rows' });
+		const empty = E('p', { 'class': 'vlk-hint', 'id': 'vlk-cl-empty' }, '尚未配置网段，请添加，例如 192.168.1.0/24');
+		const out = E('pre', { 'class': 'vlk-output', 'id': 'vlk-output' });
+
+		function updateEmpty() {
+			empty.style.display = tbody.rows.length ? 'none' : '';
+		}
+
+		function addRow(value) {
+			const tr = E('tr');
+			const inp = vlk.input(value || '', '', '192.168.1.0/24');
+			inp.name = 'subnet';
+			const td1 = E('td');
+			td1.appendChild(inp);
+			tr.appendChild(td1);
+
+			const td2 = E('td');
+			td2.appendChild(vlk.button('X', 'cbi-button-negative', () => {
+				tbody.removeChild(tr);
+				updateEmpty();
+			}));
+			tr.appendChild(td2);
+
+			tbody.appendChild(tr);
+			updateEmpty();
+		}
+
+		function readRows() {
+			const list = [];
+			for (let i = 0; i < tbody.rows.length; i++) {
+				const v = tbody.rows[i].querySelector('[name="subnet"]').value.trim();
+				if (v)
+					list.push(v);
+			}
+			return list;
+		}
+
+		function apply(res) {
+			if (!res || !res.ok)
+				return;
+			enabled.checked = res.enabled === '1';
+			limit.value = res.limit || '80';
+			while (tbody.firstChild)
+				tbody.removeChild(tbody.firstChild);
+			for (let s of (res.subnets || []))
+				addRow(s);
+			updateEmpty();
+			status.textContent = res.active
+				? '规则已生效：/etc/nftables.d/connlimit-rule.nft'
+				: '规则未生效（未开启限制或未设置网段）';
+		}
+
+		function save() {
+			const subnets = readRows();
+			const invalid = subnets.filter((s) => !/^(\d{1,3}\.){3}\d{1,3}\/\d{1,2}$/.test(s));
+			if (invalid.length) {
+				vlk.message('网段格式错误：' + invalid.join(', '));
+				return;
+			}
+			const n = parseInt(limit.value, 10);
+			if (!n || n < 1 || n > 100000) {
+				vlk.message('连接数上限需在 1 到 100000 之间');
+				return;
+			}
+
+			callSet(enabled.checked ? '1' : '0', String(n), subnets).then((res) => {
+				vlk.message((res && res.ok ? '已生效。\n' : '应用失败。\n') + ((res && res.message) || ''));
+				return callGet().then(apply);
+			}).catch((e) => vlk.message('请求错误：' + e));
+		}
+
+		root.appendChild(vlk.section('当前状态', [
+			status,
+			E('p', { 'class': 'vlk-hint' }, '需要 firewall4 和 kmod-nft-connlimit。仅限制 FORWARD 方向的 UDP 连接；LAN 访问路由器本机不受影响。')
+		]));
+
+		root.appendChild(vlk.section('限制设置', [
+			E('label', {}, [enabled, ' 启用 UDP 连接数限制']),
+			E('div', { 'class': 'vlk-row' }, [E('label', {}, '每 IP 最大 UDP 连接数'), limit]),
+			E('p', { 'class': 'vlk-hint' }, '按转发方向的新建 UDP 连接、以每个源 IP 单独计数。')
+		]));
+
+		root.appendChild(vlk.section('受限网段（IPv4 CIDR）', [
+			E('table', { 'class': 'vlk-table' }, [
+				E('thead', {}, [E('tr', {}, [E('th', {}, '网段'), E('th', {}, '')])]),
+				tbody
+			]),
+			empty,
+			E('div', { 'class': 'vlk-actions' }, [
+				vlk.button('新增网段', '', () => addRow()),
+				vlk.button('保存并生效', 'cbi-button-action', save)
+			]),
+			out
+		]));
+
+		apply(data);
+		return root;
+	}
+});
