@@ -33,7 +33,7 @@
 > 完整单包与拆分包**二选一**，不要同时安装（两者包含相同文件，会冲突）。拆分包仅存在于本仓库 Release，不在路由器官方源中，因此按需安装时需把 `base` 与所需模块包一起下载到 `/tmp` 再交给 `apk add`。
 
 - **不再包含**：`luci-compat`、`luci-mod-admin-full`、`ca-certificates`、Lua 控制器与 `.htm` 模板。HTTPS 证书由 `libcurl` 自带的 `ca-bundle` 提供。
-- **定时任务**：由 busybox 内置 crond 执行（`/etc/init.d/cron`）。
+- **定时任务**：由 busybox 内置 crond 执行（`/etc/init.d/cron`）。DDNS 与 WOL 的定时行分别以 `# >>> vlucky ddns >>>`、`# >>> vlucky wol >>>` 标记块写入 `/etc/crontabs/root`，保留用户其他 cron 任务；不再使用独立 crontab 文件（BusyBox crond 以文件名为用户名，非 root 文件名会被跳过）。
 - **已验证目标**：OpenWrt 25.12 SDK `apk mkpkg` 打包；烽火 HG5585F（Airoha AN7581，aarch64，PonWrt/OpenWrt）等 `all` 架构包可跨架构安装，前提是固件软件源提供上述依赖。
 
 ## 在线编译与下载
@@ -60,16 +60,16 @@ make package/luci-app-vlucky/compile
 **完整安装（推荐，一次下载、一条命令）**：
 
 ```sh
-wget -O /tmp/luci-app-vlucky.apk https://github.com/su5685/luci-app-vlucky/releases/download/latest-apk/luci-app-vlucky_1.0.0-r21_all.apk
+wget -O /tmp/luci-app-vlucky.apk https://github.com/su5685/luci-app-vlucky/releases/download/latest-apk/luci-app-vlucky_1.0.0-r22_all.apk
 apk add --allow-untrusted /tmp/luci-app-vlucky.apk
 ```
 
 **按需只装某几个模块**（例如只装 DDNS 与 WOL；把需要的子包都下到 `/tmp` 再一次性安装）：
 
 ```sh
-apk add --allow-untrusted /tmp/luci-app-vlucky-base_1.0.0-r21_all.apk \
-  /tmp/luci-app-vlucky-ddns_1.0.0-r21_all.apk \
-  /tmp/luci-app-vlucky-wol_1.0.0-r21_all.apk
+apk add --allow-untrusted /tmp/luci-app-vlucky-base_1.0.0-r22_all.apk \
+  /tmp/luci-app-vlucky-ddns_1.0.0-r22_all.apk \
+  /tmp/luci-app-vlucky-wol_1.0.0-r22_all.apk
 ```
 
 菜单会根据已安装的模块自动显示对应页面（通过 `menu.d` 的 `depends.fs` 判断脚本是否存在）。若提示缺少依赖，先执行 `apk update`；若提示 `kmod-nft-connlimit` 不存在，说明该固件内核未开启对应选项或软件源不完整。
@@ -87,17 +87,17 @@ apk add --allow-untrusted /tmp/luci-app-vlucky-base_1.0.0-r21_all.apk \
 
 | 模块 | UCI 段 | 写入的文件 | 触发的服务 | 临时文件 |
 | --- | --- | --- | --- | --- |
-| DDNS | `general`、`record` | `/etc/crontabs/vlucky` | `/etc/init.d/vlucky restart` | 无常驻临时文件（ucode 直接捕获命令输出） |
+| DDNS | `general`、`record` | `/etc/crontabs/root` 的 vlucky ddns 标记块 | `/etc/init.d/vlucky restart` | 无常驻临时文件（ucode 直接捕获命令输出） |
 | Connlimit | `connlimit`（含 `subnet` 列表） | `/etc/nftables.d/connlimit-rule.nft` | `fw4 check` + `/etc/init.d/firewall restart` | `/etc/nftables.d/connlimit-rule.nft.vlucky-bak` |
 | Port Forward | `forward`（匿名段） | `/etc/config/firewall` 中的 `vlucky_forward_tcp` / `vlucky_forward_udp` 通信规则 | `fw4 check` + firewall restart + `/etc/init.d/vlucky-forward restart` | `/tmp/vlucky-firewall.bak` |
-| Wake on LAN | `wol`（匿名段） | `/etc/crontabs/vlucky-wol` | `/etc/init.d/cron restart` | 无常驻临时文件 |
+| Wake on LAN | `wol`（匿名段） | `/etc/crontabs/root` 的 vlucky wol 标记块 | `/etc/init.d/cron restart` | 无常驻临时文件 |
 
 具体核对结果：
 
 - **配置段**：DDNS 保存只改 `general`/`record`；Connlimit 只改 `connlimit`；Forward 只重建 `forward`；WOL 只重建 `wol`。DDNS 定时运行时对 UCI 只读。
-- **定时任务**：DDNS 与 WOL 分别写入 `/etc/crontabs/vlucky` 和 `/etc/crontabs/vlucky-wol`。OpenWrt 的 `crond -c /etc/crontabs` 会扫描目录下全部文件，两者共存且都不会污染 root 的 crontab。保存任一模块重启 cron 时，另一份 crontab 仍会被读取。
+- **定时任务**：DDNS 与 WOL 各自在 `/etc/crontabs/root` 中维护独立标记块（`# >>> vlucky ddns >>>` 与 `# >>> vlucky wol >>>`），互不覆盖，也不改动块外的用户任务。旧版本曾写入 `/etc/crontabs/vlucky`、`/etc/crontabs/vlucky-wol`，但 BusyBox crond 以 crontab 文件名为用户名，`vlucky` 不是系统用户，会报 `user vlucky: no such user` 并跳过，因此 r22 起改用 root 标记块并在启动/安装时自动清理旧文件。
 - **防火墙规则**：Connlimit 生成 `chain connlimit_forward`（hook forward，priority 1，nftables.d include）；Forward 通过 `uci` 维护 `/etc/config/firewall` 中专属的 `vlucky_forward_tcp` / `vlucky_forward_udp` 通信规则（`src=wan`、入站 IPv6、目标为本设备、按协议放行监听端口），使放行规则进入 fw4 自身 input 链，避免被 fw4 默认 `policy drop` 覆盖。两者都带 `fw4 check` 失败自动回滚；只删除/重建自己前缀的规则段，不影响用户其他防火墙规则。
-- **进程与启动**：`/etc/init.d/vlucky`（START=95，管 DDNS cron）与 `/etc/init.d/vlucky-forward`（START=96，procd 管 socat）是不同服务；`postinst` 自动 enable 这两个服务并生成 WOL 默认定时规则。
+- **进程与启动**：`/etc/init.d/vlucky`（START=95，管 DDNS cron）与 `/etc/init.d/vlucky-forward`（START=96，procd 管 socat）是不同服务；`postinst` 自动 enable 这两个服务、重启 `vlucky` 写入 DDNS 定时块并生成 WOL 默认定时规则。
 - **RPC 后端**：所有模块共用 `/usr/share/rpcd/ucode/vlucky` 一个 ucode 插件、一个 ACL 组 `luci-app-vlucky`，各方法彼此独立，无全局可变状态（每次调用重新加载 UCI cursor）。`luci-app-vlucky-base` 的 `postinst` 会自动 `/etc/init.d/rpcd restart`，无需重启路由器即可注册新的 ubus 对象与 ACL。
 - **唯一边界情况**：UCI 提交是「整份配置读进内存再写回」，若在**同一瞬间**分别在两个页面点保存，后提交的进程可能覆盖先提交的段改动。人工逐页操作不会触发；如需规避，避免并发保存即可。
 
@@ -109,12 +109,12 @@ luci-app-vlucky/
 ├── packages.json                              # 在线打包清单（单包文件、依赖、postinst）
 ├── files/
 │   ├── etc/config/vlucky                      # UCI 默认配置（含 WOL 默认规则）
-│   ├── etc/init.d/vlucky                      # 生成 DDNS crontab
+│   ├── etc/init.d/vlucky                      # 维护 DDNS 定时块（/etc/crontabs/root）
 │   ├── etc/init.d/vlucky-forward              # procd 托管 socat
 │   ├── usr/bin/vlucky-ddns                    # AliDNS 签名与 AAAA 更新
 │   ├── usr/bin/vlucky-connlimit               # 生成 connlimit nft 规则
 │   ├── usr/bin/vlucky-forward                 # 维护 fw4 通信规则并重启 socat
-│   ├── usr/bin/vlucky-wol                     # 生成 WOL crontab / 立即唤醒
+│   ├── usr/bin/vlucky-wol                     # 维护 WOL 定时块 / 立即唤醒
 │   ├── usr/share/luci/menu.d/
 │   │   └── luci-app-vlucky.json               # 中文菜单与模块可见性条件
 │   ├── usr/share/rpcd/acl.d/
@@ -128,6 +128,25 @@ luci-app-vlucky/
 │       └── wol.js                             # 网络唤醒
 └── .github/workflows/build-apk.yml            # 在线编译 apk 工作流
 ```
+
+## 定时更新日志验证
+
+DDNS 的定时任务与「立即同步」调用同一个 `/usr/bin/vlucky-ddns run`，每次执行都会带时间戳追加到 `/tmp/vlucky-ddns.log`（同时 `logger -t ipv6-ddns` 写入系统日志）。验证步骤：
+
+```sh
+uci show vlucky.general                 # 确认 enabled='1'，interval='1'（验证用 1 分钟）
+cat /etc/crontabs/root                  # 应看到 # >>> vlucky ddns >>> 块内的 * * * * * 任务
+ls /etc/crontabs/                       # 不应再有 vlucky / vlucky-wol 旧文件
+logread -e crond | tail -20             # 若出现 user vlucky: no such user 说明是旧版本
+# 等待 1～2 分钟
+tail -n 20 /tmp/vlucky-ddns.log         # 应出现新的 [时间] === Aliyun IPv6 DDNS Start === 与 Done 记录
+```
+
+排障：
+
+- 没有 `vlucky ddns` 标记块：在 DDNS 页面勾选「开启定时更新」并保存（或执行 `/etc/init.d/vlucky restart`）。
+- 有标记块但日志不增长：`/etc/init.d/cron restart` 后执行 `ps w | grep crond` 确认 crond 在运行；`logread -e crond | tail -20` 查看 crond 报错。
+- 日志文件在 `/tmp`（内存盘），路由器重启后清空，重启后首次定时执行会重新生成。
 
 ## 注意事项
 

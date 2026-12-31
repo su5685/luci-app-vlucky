@@ -13,7 +13,9 @@ const NFTRULE_FILE     = '/etc/nftables.d/connlimit-rule.nft';
 const FORWARD_SCRIPT   = '/usr/bin/vlucky-forward';
 const FW_FORWARD_RULES = 'uci -q show firewall | grep -q "^firewall\\.vlucky_forward_"';
 const WOL_SCRIPT       = '/usr/bin/vlucky-wol';
-const WOL_CRON_FILE    = '/etc/crontabs/vlucky-wol';
+const WOL_CRON_FILE    = '/etc/crontabs/root';
+const WOL_CRON_BEGIN   = '# >>> vlucky wol >>>';
+const WOL_CRON_END     = '# <<< vlucky wol <<<';
 
 function str(v) {
 	return v == null ? '' : ('' + v);
@@ -191,6 +193,29 @@ function read_forward(u) {
 	};
 }
 
+function read_cron_block(path, begin_mark, end_mark) {
+	let content = '';
+	try {
+		content = readfile(path) ?? '';
+	} catch (e) {
+		return '';
+	}
+
+	let inside = false;
+	let out = '';
+	for (let line in split(content, '\n')) {
+		if (line == begin_mark) {
+			inside = true;
+			continue;
+		}
+		if (line == end_mark)
+			break;
+		if (inside)
+			out += line + '\n';
+	}
+	return out;
+}
+
 function read_wol(u) {
 	const devices = [];
 	u.foreach('vlucky', 'wol', (s) => {
@@ -205,7 +230,7 @@ function read_wol(u) {
 	return {
 		ok: true,
 		devices: devices,
-		crontab: readfile(WOL_CRON_FILE) ?? ''
+		crontab: read_cron_block(WOL_CRON_FILE, WOL_CRON_BEGIN, WOL_CRON_END)
 	};
 }
 

@@ -152,7 +152,7 @@ return view.extend({
 
 		root.appendChild(vlk.section('当前生效的定时唤醒', [
 			crontab,
-			E('p', { 'class': 'vlk-hint' }, '定时唤醒任务写入独立的 /etc/crontabs/vlucky-wol，与 DDNS 定时任务互不干扰。')
+			E('p', { 'class': 'vlk-hint' }, '定时唤醒任务以 # >>> vlucky wol >>> 标记块写入 /etc/crontabs/root，与 DDNS 标记块及你的其他 cron 任务互不干扰。')
 		]));
 
 		root.appendChild(vlk.section('设备列表', [

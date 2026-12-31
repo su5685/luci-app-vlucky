@@ -1,7 +1,32 @@
 #!/bin/sh /etc/rc.common
 
 START=95
-CRON_FILE=/etc/crontabs/vlucky
+CRON_ROOT=/etc/crontabs/root
+CRON_BEGIN="# >>> vlucky ddns >>>"
+CRON_END="# <<< vlucky ddns <<<"
+
+# 删除 root crontab 中由本模块维护的标记块（保留用户其他任务）
+remove_block() {
+	[ -f "$CRON_ROOT" ] || return 0
+	awk -v b="$CRON_BEGIN" -v e="$CRON_END" '
+		$0 == b { skip = 1; next }
+		$0 == e { skip = 0; next }
+		!skip { print }
+	' "$CRON_ROOT" > "${CRON_ROOT}.tmp" && mv -f "${CRON_ROOT}.tmp" "$CRON_ROOT"
+}
+
+# 向 root crontab 追加标记块；先补末尾换行，避免标记粘在用户最后一行上
+append_block() {
+	mkdir -p /etc/crontabs
+	touch "$CRON_ROOT"
+	if [ -s "$CRON_ROOT" ] && [ -n "$(tail -c 1 "$CRON_ROOT" 2>/dev/null)" ]; then
+		echo >> "$CRON_ROOT"
+	fi
+	echo "$CRON_BEGIN" >> "$CRON_ROOT"
+	echo "$1" >> "$CRON_ROOT"
+	echo "$CRON_END" >> "$CRON_ROOT"
+	chmod 0600 "$CRON_ROOT"
+}
 
 write_cron() {
 	local enabled interval schedule hours
@@ -10,7 +35,11 @@ write_cron() {
 	config_get_bool enabled general enabled 0
 	config_get interval general interval 10
 
-	rm -f "$CRON_FILE"
+	mkdir -p /etc/crontabs
+	# 旧版本写到 /etc/crontabs/vlucky，BusyBox crond 以文件名为用户名，
+	# 系统不存在 vlucky 用户会直接跳过（user vlucky: no such user），必须清理。
+	rm -f /etc/crontabs/vlucky
+	remove_block
 
 	if [ "$enabled" = "1" ]; then
 		case "$interval" in
@@ -38,11 +67,7 @@ write_cron() {
 			schedule="*/59 * * * *"
 		fi
 
-		{
-			echo "PATH=/usr/bin:/bin:/usr/sbin:/sbin"
-			echo "${schedule} /usr/bin/vlucky-ddns run >/dev/null 2>&1"
-		} > "$CRON_FILE"
-		chmod 0644 "$CRON_FILE"
+		append_block "${schedule} /usr/bin/vlucky-ddns run >/dev/null 2>&1"
 	fi
 
 	/etc/init.d/cron restart >/dev/null 2>&1
@@ -53,7 +78,8 @@ start() {
 }
 
 stop() {
-	rm -f "$CRON_FILE"
+	rm -f /etc/crontabs/vlucky
+	remove_block
 	/etc/init.d/cron restart >/dev/null 2>&1
 }
 

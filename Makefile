@@ -2,7 +2,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-vlucky
 PKG_VERSION:=1.0.0
-PKG_RELEASE:=21
+PKG_RELEASE:=22
 PKG_MAINTAINER:=Vlucky
 
 include $(INCLUDE_DIR)/package.mk
@@ -24,6 +24,7 @@ define Package/luci-app-vlucky/postinst
 #!/bin/sh
 /etc/init.d/rpcd restart >/dev/null 2>&1
 /etc/init.d/vlucky enable >/dev/null 2>&1
+/etc/init.d/vlucky restart >/dev/null 2>&1
 /etc/init.d/vlucky-forward enable >/dev/null 2>&1
 /usr/bin/vlucky-wol apply >/dev/null 2>&1
 exit 0
@@ -59,6 +60,13 @@ endef
 
 define Package/luci-app-vlucky-ddns/description
 	Aliyun DNS AAAA record updater with UCI config, cron schedule and manual sync.
+endef
+
+define Package/luci-app-vlucky-ddns/postinst
+#!/bin/sh
+/etc/init.d/vlucky enable >/dev/null 2>&1
+/etc/init.d/vlucky restart >/dev/null 2>&1
+exit 0
 endef
 
 define Package/luci-app-vlucky-connlimit

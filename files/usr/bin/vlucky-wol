@@ -1,10 +1,13 @@
 #!/bin/sh
 # Vlucky Wake-on-LAN: manage cron schedule and send magic packets via etherwake.
-# Cron file is isolated from the DDNS schedule (/etc/crontabs/vlucky).
+# Schedules live in a marked block of /etc/crontabs/root (BusyBox crond only
+# accepts crontab files named after an existing system user).
 
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 
-CRON_FILE=/etc/crontabs/vlucky-wol
+CRON_ROOT=/etc/crontabs/root
+CRON_BEGIN="# >>> vlucky wol >>>"
+CRON_END="# <<< vlucky wol <<<"
 ETHERWAKE=/usr/bin/etherwake
 
 valid_mac() {
@@ -25,11 +28,30 @@ valid_cron() {
 	echo "$1" | grep -Eq '^[0-9*,/-]+[[:space:]]+[0-9*,/-]+[[:space:]]+[0-9*,/-]+[[:space:]]+[0-9*,/-]+[[:space:]]+[0-9*,/-]+$'
 }
 
+# 删除 root crontab 中由本模块维护的标记块（保留用户其他任务）
+remove_block() {
+	[ -f "$CRON_ROOT" ] || return 0
+	awk -v b="$CRON_BEGIN" -v e="$CRON_END" '
+		$0 == b { skip = 1; next }
+		$0 == e { skip = 0; next }
+		!skip { print }
+	' "$CRON_ROOT" > "${CRON_ROOT}.tmp" && mv -f "${CRON_ROOT}.tmp" "$CRON_ROOT"
+}
+
+ensure_newline() {
+	touch "$CRON_ROOT"
+	if [ -s "$CRON_ROOT" ] && [ -n "$(tail -c 1 "$CRON_ROOT" 2>/dev/null)" ]; then
+		echo >> "$CRON_ROOT"
+	fi
+}
+
 apply() {
-	local sections section enabled mac iface cron_expr
+	local sections section enabled mac iface cron_expr added=0
 
 	mkdir -p /etc/crontabs
-	rm -f "$CRON_FILE"
+	# 旧版本写到 /etc/crontabs/vlucky-wol，非 root 文件名会被 BusyBox crond 跳过，清理掉
+	rm -f /etc/crontabs/vlucky-wol
+	remove_block
 
 	sections=$(uci -q show vlucky | awk -F'[.=]' '$1=="vlucky" && $3=="wol" {print $2}' | sort -u)
 	for section in $sections; do
@@ -44,10 +66,19 @@ apply() {
 		valid_iface "$iface" || continue
 		valid_cron "$cron_expr" || continue
 
-		printf '%s %s -D -i %s %s\n' "$cron_expr" "$ETHERWAKE" "$iface" "$mac" >> "$CRON_FILE"
+		if [ "$added" = "0" ]; then
+			ensure_newline
+			echo "$CRON_BEGIN" >> "$CRON_ROOT"
+			added=1
+		fi
+		printf '%s %s -D -i %s %s\n' "$cron_expr" "$ETHERWAKE" "$iface" "$mac" >> "$CRON_ROOT"
 	done
 
-	chmod 0644 "$CRON_FILE" 2>/dev/null
+	if [ "$added" = "1" ]; then
+		echo "$CRON_END" >> "$CRON_ROOT"
+		chmod 0600 "$CRON_ROOT"
+	fi
+
 	/etc/init.d/cron restart >/dev/null 2>&1
 	echo "WOL schedule applied"
 }

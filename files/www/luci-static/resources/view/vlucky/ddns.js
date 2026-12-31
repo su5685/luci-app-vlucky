@@ -44,7 +44,7 @@ return view.extend({
 					}).catch((e) => vlk.message('请求错误：' + e));
 				})
 			]),
-			E('p', { 'class': 'vlk-hint' }, '按所选间隔自动同步：1 分钟对应 * * * * *，10 分钟对应 */10 * * * *，60 分钟对应 0 * * * *。每次执行都会追加写入 /tmp/vlucky-ddns.log，可点「查看运行日志」或 SSH 执行 cat /tmp/vlucky-ddns.log 查看。')
+			E('p', { 'class': 'vlk-hint' }, '按所选间隔自动同步：1 分钟对应 * * * * *，10 分钟对应 */10 * * * *，60 分钟对应 0 * * * *。任务写入 /etc/crontabs/root 的 vlucky 标记块；每次定时或手动执行都会追加写入 /tmp/vlucky-ddns.log，可点「查看运行日志」或 SSH 执行 cat /tmp/vlucky-ddns.log 查看。')
 		]);
 
 		/* 凭据 */
