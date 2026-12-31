@@ -1,51 +1,63 @@
 <% local api_base = luci.dispatcher.build_url("admin", "services", "vlucky", "api") %>
 <div class="cbi-map">
-	<h2 name="content"><%= _("Vlucky - UDP Connlimit") %></h2>
+	<div class="vlk-nav">
+		<a class="vlk-tab" href="<%= luci.dispatcher.build_url('admin', 'services', 'vlucky', 'ddns') %>">阿里云 IPv6 DDNS</a>
+		<a class="vlk-tab active" href="<%= luci.dispatcher.build_url('admin', 'services', 'vlucky', 'connlimit') %>">UDP 连接数限制</a>
+		<a class="vlk-tab" href="<%= luci.dispatcher.build_url('admin', 'services', 'vlucky', 'forward') %>">端口转发</a>
+		<a class="vlk-tab" href="<%= luci.dispatcher.build_url('admin', 'services', 'vlucky', 'wol') %>">网络唤醒</a>
+	</div>
+	<h2 name="content">Vlucky - UDP 连接数限制</h2>
 
 	<div class="cbi-section">
-		<h3><%= _("Status") %></h3>
+		<h3>当前状态</h3>
 		<div class="cbi-section-node">
 			<p id="vlk-status" class="vlk-hint"></p>
-			<p class="vlk-hint"><%= _("Requires firewall4 and kmod-nft-connlimit. Only UDP packets in FORWARD are limited; LAN to router itself is not affected.") %></p>
+			<p class="vlk-hint">需要 firewall4 和 kmod-nft-connlimit。仅限制 FORWARD 方向的 UDP 连接；LAN 访问路由器本机不受影响。</p>
 		</div>
 	</div>
 
 	<div class="cbi-section">
-		<h3><%= _("Limit settings") %></h3>
+		<h3>限制设置</h3>
 		<div class="cbi-section-node">
 			<label>
 				<input type="checkbox" id="vlk-cl-enabled" />
-				<%= _("Enable UDP connection limit") %>
+				启用 UDP 连接数限制
 			</label>
 			<div class="vlk-row">
-				<label><%= _("Max UDP connections per IP") %></label>
+				<label>每 IP 最大 UDP 连接数</label>
 				<input type="number" id="vlk-cl-limit" min="1" max="100000" value="80" />
 			</div>
-			<p class="vlk-hint"><%= _("Applied per source IP on new UDP connections in the forward direction.") %></p>
+			<p class="vlk-hint">按转发方向的新建 UDP 连接、以每个源 IP 单独计数。</p>
 		</div>
 	</div>
 
 	<div class="cbi-section">
-		<h3><%= _("Limited subnets (IPv4 CIDR)") %></h3>
+		<h3>受限网段（IPv4 CIDR）</h3>
 		<div class="cbi-section-node">
 			<table class="vlk-table">
 				<thead>
 					<tr>
-						<th><%= _("Subnet") %></th>
+						<th>网段</th>
 						<th></th>
 					</tr>
 				</thead>
 				<tbody id="vlk-cl-rows"></tbody>
 			</table>
-			<p class="vlk-hint" id="vlk-cl-empty"><%= _("No subnets configured. Add one, e.g. 192.168.1.0/24") %></p>
+			<p class="vlk-hint" id="vlk-cl-empty">尚未配置网段，请添加，例如 192.168.1.0/24</p>
 			<div class="vlk-actions">
-				<button class="btn" id="vlk-cl-add" type="button"><%= _("Add subnet") %></button>
-				<button class="btn cbi-button-action" id="vlk-cl-save" type="button"><%= _("Save & apply") %></button>
+				<button class="btn" id="vlk-cl-add" type="button">新增网段</button>
+				<button class="btn cbi-button-action" id="vlk-cl-save" type="button">保存并生效</button>
 			</div>
 			<pre id="vlk-cl-output" class="vlk-output"></pre>
 		</div>
 	</div>
 </div>
+
+<style>
+.vlk-nav { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 14px; }
+.vlk-tab { padding: 5px 12px; border: 1px solid var(--border-color, #ccc); border-radius: 4px; text-decoration: none; color: var(--foreground, #222); }
+.vlk-tab.active { background: var(--secondary, #e8e8e8); font-weight: 500; }
+</style>
 
 <style>
 .vlk-row { display: flex; gap: 10px; align-items: center; margin: 8px 0; flex-wrap: wrap; }
@@ -113,12 +125,12 @@
 			return !/^(\d{1,3}\.){3}\d{1,3}\/\d{1,2}$/.test(s);
 		});
 		if (invalid.length) {
-			out('Invalid subnet format: ' + invalid.join(', '));
+			out('网段格式错误：' + invalid.join(', '));
 			return;
 		}
 		var limit = parseInt(document.getElementById('vlk-cl-limit').value, 10);
 		if (!limit || limit < 1 || limit > 100000) {
-			out('Limit must be between 1 and 100000');
+			out('连接数上限需在 1 到 100000 之间');
 			return;
 		}
 
@@ -134,10 +146,10 @@
 				return encodeURIComponent(p[0]) + '=' + encodeURIComponent(p[1]);
 			}).join('&')
 		}).then(function (r) { return r.json(); }).then(function (res) {
-			out((res.ok ? 'Applied.\n' : 'Apply failed.\n') + (res.message || ''));
+			out((res.ok ? '已生效。\n' : '应用失败。\n') + (res.message || ''));
 			load();
 		}).catch(function (e) {
-			out('Request error: ' + e);
+			out('请求错误：' + e);
 		});
 	}
 
@@ -150,8 +162,8 @@
 			(res.subnets || []).forEach(addRow);
 			updateEmpty();
 			document.getElementById('vlk-status').textContent = res.active
-				? '<%= _("Rule file active: /etc/nftables.d/connlimit-rule.nft") %>'
-				: '<%= _("Rule file inactive (limit disabled or no subnet set)") %>';
+				? '规则已生效：/etc/nftables.d/connlimit-rule.nft'
+				: '规则未生效（未开启限制或未设置网段）';
 		});
 	}
 

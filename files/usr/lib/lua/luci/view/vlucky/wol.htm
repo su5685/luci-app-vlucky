@@ -1,43 +1,55 @@
 <% local api_base = luci.dispatcher.build_url("admin", "services", "vlucky", "api") %>
 <div class="cbi-map">
-	<h2 name="content"><%= _("Vlucky - Wake on LAN (etherwake)") %></h2>
+	<div class="vlk-nav">
+		<a class="vlk-tab" href="<%= luci.dispatcher.build_url('admin', 'services', 'vlucky', 'ddns') %>">阿里云 IPv6 DDNS</a>
+		<a class="vlk-tab" href="<%= luci.dispatcher.build_url('admin', 'services', 'vlucky', 'connlimit') %>">UDP 连接数限制</a>
+		<a class="vlk-tab" href="<%= luci.dispatcher.build_url('admin', 'services', 'vlucky', 'forward') %>">端口转发</a>
+		<a class="vlk-tab active" href="<%= luci.dispatcher.build_url('admin', 'services', 'vlucky', 'wol') %>">网络唤醒</a>
+	</div>
+	<h2 name="content">Vlucky - 网络唤醒（etherwake）</h2>
 
 	<div class="cbi-section">
-		<h3><%= _("Active schedule") %></h3>
+		<h3>当前生效的定时唤醒</h3>
 		<div class="cbi-section-node">
 			<pre id="vlk-wol-cron" class="vlk-output"></pre>
-			<p class="vlk-hint"><%= _("Scheduled wake jobs are written to /etc/crontabs/vlucky-wol independently from the DDNS schedule.") %></p>
+			<p class="vlk-hint">定时唤醒任务写入独立的 /etc/crontabs/vlucky-wol，与 DDNS 定时任务互不干扰。</p>
 		</div>
 	</div>
 
 	<div class="cbi-section">
-		<h3><%= _("Devices") %></h3>
+		<h3>设备列表</h3>
 		<div class="cbi-section-node">
 			<table class="vlk-table">
 				<thead>
 					<tr>
-						<th><%= _("Schedule") %></th>
-						<th><%= _("Name") %></th>
-						<th><%= _("MAC address") %></th>
-						<th><%= _("Interface") %></th>
-						<th><%= _("Cron (m h dom mon dow)") %></th>
+						<th>定时</th>
+						<th>名称</th>
+						<th>MAC 地址</th>
+						<th>发送接口</th>
+						<th>cron（分 时 日 月 周）</th>
 						<th></th>
 						<th></th>
 					</tr>
 				</thead>
 				<tbody id="vlk-wol-rows"></tbody>
 			</table>
-			<p class="vlk-hint" id="vlk-wol-empty"><%= _("No devices yet. Click Add device to create one.") %></p>
-			<p class="vlk-hint"><%= _("Cron format: minute hour day-of-month month day-of-week, e.g. 50 8 * * * means 08:50 every day. Disable Schedule to keep a device for manual wake only.") %></p>
+			<p class="vlk-hint" id="vlk-wol-empty">暂无设备，点击「新增设备」创建。</p>
+			<p class="vlk-hint">cron 格式：分 时 日 月 周，例如 50 8 * * * 表示每天 08:50。关闭「定时」可只保留手动唤醒。</p>
 			<div class="vlk-actions">
-				<button class="btn" id="vlk-wol-add" type="button"><%= _("Add device") %></button>
-				<button class="btn cbi-button-action" id="vlk-wol-save" type="button"><%= _("Save & apply") %></button>
-				<button class="btn" id="vlk-wol-wake-all" type="button"><%= _("Wake all now") %></button>
+				<button class="btn" id="vlk-wol-add" type="button">新增设备</button>
+				<button class="btn cbi-button-action" id="vlk-wol-save" type="button">保存并生效</button>
+				<button class="btn" id="vlk-wol-wake-all" type="button">立即唤醒全部</button>
 			</div>
 			<pre id="vlk-wol-output" class="vlk-output"></pre>
 		</div>
 	</div>
 </div>
+
+<style>
+.vlk-nav { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 14px; }
+.vlk-tab { padding: 5px 12px; border: 1px solid var(--border-color, #ccc); border-radius: 4px; text-decoration: none; color: var(--foreground, #222); }
+.vlk-tab.active { background: var(--secondary, #e8e8e8); font-weight: 500; }
+</style>
 
 <style>
 .vlk-table { width: 100%; border-collapse: collapse; margin: 8px 0; }
@@ -82,14 +94,14 @@
 		var mac = tr.querySelector('[name="mac"]').value.trim();
 		var iface = tr.querySelector('[name="interface"]').value.trim() || 'br-lan';
 		if (!/^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$/.test(mac)) {
-			out('Invalid MAC address: ' + mac);
+			out('MAC 地址无效：' + mac);
 			return;
 		}
-		out('Waking ' + mac + ' on ' + iface + ' ...');
+		out('正在通过 ' + iface + ' 唤醒 ' + mac + ' ...');
 		post('/wol_wake', { mac: mac, interface: iface }).then(function (res) {
-			out((res.ok ? 'Wake packet sent.\n' : 'Wake failed.\n') + (res.output || ''));
+			out((res.ok ? '唤醒包已发送。\n' : '唤醒失败。\n') + (res.output || ''));
 		}).catch(function (e) {
-			out('Request error: ' + e);
+			out('请求错误：' + e);
 		});
 	}
 
@@ -105,7 +117,7 @@
 
 		var sel = document.createElement('select');
 		sel.name = 'enabled';
-		[['1', 'Yes'], ['0', 'No']].forEach(function (o) {
+		[['1', '是'], ['0', '否']].forEach(function (o) {
 			var op = document.createElement('option');
 			op.value = o[0];
 			op.textContent = o[1];
@@ -148,7 +160,7 @@
 		var wake = document.createElement('button');
 		wake.type = 'button';
 		wake.className = 'btn';
-		wake.textContent = '<%= _("Wake now") %>';
+		wake.textContent = '立即唤醒';
 		wake.onclick = function () { wakeRow(tr); };
 		cell(wake);
 
@@ -179,15 +191,15 @@
 			if (!name && !mac && !iface && !cron) continue;
 
 			if (!/^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$/.test(mac)) {
-				out('Invalid MAC address: ' + mac);
+				out('MAC 地址无效：' + mac);
 				return;
 			}
 			if (!/^[A-Za-z0-9_.:-]+$/.test(iface)) {
-				out('Invalid interface: ' + iface);
+				out('接口名无效：' + iface);
 				return;
 			}
 			if (!/^[0-9*,/-]+(\s+[0-9*,/-]+){4}$/.test(cron)) {
-				out('Invalid cron expression: ' + cron);
+				out('cron 表达式无效：' + cron);
 				return;
 			}
 			pairs.push(['enabled', en], ['name', name], ['mac', mac.toUpperCase()],
@@ -199,10 +211,10 @@
 			acc[p[0]].push(p[1]);
 			return acc;
 		}, {})).then(function (res) {
-			out((res.ok ? 'Saved & applied.\n' : 'Save failed.\n') + (res.message || ''));
+			out((res.ok ? '已保存并生效。\n' : '保存失败。\n') + (res.message || ''));
 			load();
 		}).catch(function (e) {
-			out('Request error: ' + e);
+			out('请求错误：' + e);
 		});
 	}
 
@@ -216,18 +228,18 @@
 					var mac = tr.querySelector('[name="mac"]').value.trim();
 					var iface = tr.querySelector('[name="interface"]').value.trim() || 'br-lan';
 					if (!/^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$/.test(mac)) {
-						log += 'Invalid MAC: ' + mac + '\n';
+						log += 'MAC 地址无效：' + mac + '\n';
 						return;
 					}
 					return post('/wol_wake', { mac: mac, interface: iface }).then(function (res) {
-						log += mac + ': ' + (res.ok ? 'sent' : 'failed') + '\n' + (res.output || '') + '\n';
+						log += mac + '：' + (res.ok ? '已发送' : '失败') + '\n' + (res.output || '') + '\n';
 						out(log);
 					});
 				});
 			})(rows[i]);
 		}
 		chain.then(function () {
-			if (!log) out('No devices to wake.');
+			if (!log) out('没有可唤醒的设备。');
 		});
 	}
 
@@ -238,7 +250,7 @@
 			(res.devices || []).forEach(addRow);
 			updateEmpty();
 			document.getElementById('vlk-wol-cron').textContent =
-				res.crontab ? res.crontab.trim() : '<%= _("No active scheduled wake jobs") %>';
+				res.crontab ? res.crontab.trim() : '暂无生效的定时唤醒任务';
 		});
 	}
 

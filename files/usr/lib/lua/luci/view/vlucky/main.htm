@@ -1,16 +1,22 @@
 <% local api_base = luci.dispatcher.build_url("admin", "services", "vlucky", "api") %>
 <div class="cbi-map">
-	<h2 name="content"><%= _("Vlucky - Aliyun IPv6 DDNS") %></h2>
+	<div class="vlk-nav">
+		<a class="vlk-tab active" href="<%= luci.dispatcher.build_url('admin', 'services', 'vlucky', 'ddns') %>">阿里云 IPv6 DDNS</a>
+		<a class="vlk-tab" href="<%= luci.dispatcher.build_url('admin', 'services', 'vlucky', 'connlimit') %>">UDP 连接数限制</a>
+		<a class="vlk-tab" href="<%= luci.dispatcher.build_url('admin', 'services', 'vlucky', 'forward') %>">端口转发</a>
+		<a class="vlk-tab" href="<%= luci.dispatcher.build_url('admin', 'services', 'vlucky', 'wol') %>">网络唤醒</a>
+	</div>
+	<h2 name="content">Vlucky - 阿里云 IPv6 DDNS</h2>
 
 	<div class="cbi-section">
-		<h3><%= _("Scheduled update") %></h3>
+		<h3>定时更新</h3>
 		<div class="cbi-section-node">
 			<label>
 				<input type="checkbox" id="vlk-enabled" />
-				<%= _("Enable scheduled update") %>
+				开启定时更新
 			</label>
 			<div class="vlk-row">
-				<label><%= _("Interval (minutes)") %></label>
+				<label>更新间隔（分钟）</label>
 				<select id="vlk-interval">
 					<option value="5">5</option>
 					<option value="10">10</option>
@@ -18,51 +24,57 @@
 					<option value="30">30</option>
 					<option value="60">60</option>
 				</select>
-				<label><%= _("Or custom cron") %></label>
+				<label>或自定义 cron</label>
 				<input type="text" id="vlk-cron" placeholder="*/10 * * * *" />
 			</div>
-			<p class="vlk-hint"><%= _("Custom cron overrides the interval. Leave blank to use the interval above.") %></p>
+			<p class="vlk-hint">自定义 cron 优先于间隔；留空则使用上面的间隔。</p>
 		</div>
 	</div>
 
 	<div class="cbi-section">
-		<h3><%= _("Aliyun DNS credentials") %></h3>
+		<h3>阿里云 DNS 凭据</h3>
 		<div class="cbi-section-node">
 			<div class="vlk-row"><label>AccessKey ID</label><input type="text" id="vlk-ak" /></div>
-			<div class="vlk-row"><label>AccessKey Secret</label><input type="password" id="vlk-sk" placeholder="leave blank to keep current" /></div>
-			<div class="vlk-row"><label><%= _("Domain") %></label><input type="text" id="vlk-domain" /></div>
-			<label><input type="checkbox" id="vlk-clear-sk" /> <%= _("Clear saved AccessKey Secret") %></label>
+			<div class="vlk-row"><label>AccessKey Secret</label><input type="password" id="vlk-sk" placeholder="留空表示保持原值" /></div>
+			<div class="vlk-row"><label>域名</label><input type="text" id="vlk-domain" /></div>
+			<label><input type="checkbox" id="vlk-clear-sk" /> 清除已保存的 AccessKey Secret</label>
 		</div>
 	</div>
 
 	<div class="cbi-section">
-		<h3><%= _("DNS records") %></h3>
+		<h3>DNS 解析记录</h3>
 		<div class="cbi-section-node">
 			<table class="vlk-table">
 				<thead>
 					<tr>
-						<th><%= _("Enable") %></th>
+						<th>启用</th>
 						<th>RR</th>
-						<th><%= _("IPv6 source interface") %></th>
-						<th><%= _("Current IPv6 on interface") %></th>
-						<th><%= _("Suffix") %></th>
+						<th>IPv6 来源接口</th>
+						<th>接口当前 IPv6</th>
+						<th>后缀</th>
 						<th>Record ID</th>
 						<th></th>
 					</tr>
 				</thead>
 				<tbody id="vlk-rows"></tbody>
 			</table>
-			<p class="vlk-hint" id="vlk-empty"><%= _("No records yet. Click Add record to create one.") %></p>
+			<p class="vlk-hint" id="vlk-empty">暂无记录，点击「新增记录」创建。</p>
 			<div class="vlk-actions">
-				<button class="btn" id="vlk-add" type="button"><%= _("Add record") %></button>
-				<button class="btn" id="vlk-refresh" type="button"><%= _("Refresh interfaces") %></button>
-				<button class="btn cbi-button-action" id="vlk-save" type="button"><%= _("Save & apply") %></button>
-				<button class="btn cbi-button-positive" id="vlk-sync" type="button"><%= _("Sync now") %></button>
+				<button class="btn" id="vlk-add" type="button">新增记录</button>
+				<button class="btn" id="vlk-refresh" type="button">刷新接口</button>
+				<button class="btn cbi-button-action" id="vlk-save" type="button">保存并生效</button>
+				<button class="btn cbi-button-positive" id="vlk-sync" type="button">立即同步</button>
 			</div>
 			<pre id="vlk-output" class="vlk-output"></pre>
 		</div>
 	</div>
 </div>
+
+<style>
+.vlk-nav { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 14px; }
+.vlk-tab { padding: 5px 12px; border: 1px solid var(--border-color, #ccc); border-radius: 4px; text-decoration: none; color: var(--foreground, #222); }
+.vlk-tab.active { background: var(--secondary, #e8e8e8); font-weight: 500; }
+</style>
 
 <style>
 .vlk-row { display: flex; gap: 10px; align-items: center; margin: 8px 0; flex-wrap: wrap; }
@@ -134,7 +146,7 @@
 			cell.textContent = addrs.join('\n');
 			cell.className = 'vlk-ipv6';
 		} else {
-			cell.textContent = '<%= _("no IPv6") %>';
+			cell.textContent = '无 IPv6';
 			cell.className = 'vlk-ipv6 vlk-ipv6-none';
 		}
 	}
@@ -148,14 +160,14 @@
 			var addrs = info.ipv6 || [];
 			op.textContent = addrs.length
 				? info.name + ' - ' + addrs[0] + (addrs.length > 1 ? ' (+' + (addrs.length - 1) + ')' : '')
-				: info.name + ' (<%= _("no IPv6") %>)';
+				: info.name + '（无 IPv6）';
 			sel.appendChild(op);
 			if (info.name === selected) found = true;
 		});
 		if (selected && !found) {
 			var op2 = document.createElement('option');
 			op2.value = selected;
-			op2.textContent = selected + ' (<%= _("not present") %>)';
+			op2.textContent = selected + '（接口不存在）';
 			sel.appendChild(op2);
 		}
 		sel.value = selected || '';
@@ -182,7 +194,7 @@
 
 		var sel = document.createElement('select');
 		sel.name = 'enabled';
-		[['1', 'Yes'], ['0', 'No']].forEach(function (o) {
+		[['1', '是'], ['0', '否']].forEach(function (o) {
 			var op = document.createElement('option');
 			op.value = o[0];
 			op.textContent = o[1];
@@ -262,7 +274,7 @@
 			['clear_secret', document.getElementById('vlk-clear-sk').checked ? '1' : '0']
 		];
 		post('config', data).then(function (res) {
-			if (!res.ok) { out(res.error || 'Config error'); return; }
+			if (!res.ok) { out(res.error || '配置错误'); return; }
 			var pairs = [];
 			readRows().forEach(function (r) {
 				pairs.push(['enabled', r.enabled], ['rr', r.rr],
@@ -272,12 +284,12 @@
 			return post('records', pairs);
 		}).then(function (res) {
 			if (!res) return;
-			if (!res.ok) { out(res.error || 'Records error'); return; }
+			if (!res.ok) { out(res.error || '记录保存错误'); return; }
 			document.getElementById('vlk-sk').value = '';
 			document.getElementById('vlk-clear-sk').checked = false;
-			out('Saved and applied.');
+			out('已保存并生效。');
 		}).catch(function (e) {
-			out('Request error: ' + e);
+			out('请求错误：' + e);
 		});
 	}
 
@@ -295,11 +307,11 @@
 
 	document.getElementById('vlk-sync').onclick = function () {
 		save();
-		out('Syncing...');
+		out('正在同步...');
 		post('sync', {}).then(function (res) {
-			out((res.ok ? '[exit ' + res.code + ']\n' : (res.error || 'Error') + '\n') + (res.output || ''));
+			out((res.ok ? '[退出码 ' + res.code + ']\n' : (res.error || '同步失败') + '\n') + (res.output || ''));
 		}).catch(function (e) {
-			out('Request error: ' + e);
+			out('请求错误：' + e);
 		});
 	};
 
@@ -311,7 +323,7 @@
 		document.getElementById('vlk-ak').value = cfg.access_key_id || '';
 		document.getElementById('vlk-domain').value = cfg.domain || '';
 		document.getElementById('vlk-sk').placeholder = cfg.has_secret
-			? 'saved (leave blank to keep)' : 'enter AccessKey Secret';
+			? '已保存（留空保持原值）' : '请输入 AccessKey Secret';
 	});
 
 	get('records').then(function (res) {

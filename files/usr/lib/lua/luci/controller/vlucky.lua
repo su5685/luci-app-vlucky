@@ -87,13 +87,13 @@ end
 function index()
 	entry({"admin", "services", "vlucky"}, firstchild(), _("Vlucky"), 90)
 	entry({"admin", "services", "vlucky", "ddns"}, template("vlucky/main"),
-		_("Aliyun IPv6 DDNS"), 10).leaf = true
+		_("阿里云 IPv6 DDNS"), 10).leaf = true
 	entry({"admin", "services", "vlucky", "connlimit"}, template("vlucky/connlimit"),
-		_("UDP Connlimit"), 20).leaf = true
+		_("UDP 连接数限制"), 20).leaf = true
 	entry({"admin", "services", "vlucky", "forward"}, template("vlucky/forward"),
-		_("Port Forward"), 30).leaf = true
+		_("端口转发"), 30).leaf = true
 	entry({"admin", "services", "vlucky", "wol"}, template("vlucky/wol"),
-		_("Wake on LAN"), 40).leaf = true
+		_("网络唤醒"), 40).leaf = true
 	entry({"admin", "services", "vlucky", "api", "config"},      call("api_config")).leaf = true
 	entry({"admin", "services", "vlucky", "api", "records"},     call("api_records")).leaf = true
 	entry({"admin", "services", "vlucky", "api", "sync"},        call("api_sync")).leaf = true

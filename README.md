@@ -17,7 +17,7 @@
 
 - **包格式**：`.apk`（OpenWrt 25.12 及以上，或采用 apk 的第三方固件如 PonWrt）。若设备是 OpenWrt 24.10 或更旧版本，使用 `opkg` / `.ipk`，需改用 24.10 SDK 编译。
 - **LuCI 兼容**：传统 Lua controller + `.htm` 模板，依赖 `luci-base`、`luci-compat`、`luci-mod-admin-full`。25.12 起 LuCI 的 Lua 支持由 `luci-compat` 提供。
-- **运行依赖**：`luci-base`、`luci-compat`、`luci-mod-admin-full`、`curl`、`ca-certificates`、`openssl-util`、`ip`（由 `ip-tiny` 或 `ip-full` 任一提供，不强推特定实现）、`firewall4`、`kmod-nft-connlimit`、`socat`、`etherwake`；定时任务由 busybox 内置 crond 执行（`/etc/init.d/cron`）。安装时由包管理器自动拉取，无需手动安装。
+- **运行依赖**：`luci-base`、`luci-compat`、`luci-mod-admin-full`、`curl`、`openssl-util`、`ip`（由 `ip-tiny` 或 `ip-full` 任一提供，不强推特定实现）、`firewall4`、`kmod-nft-connlimit`、`socat`、`etherwake`；定时任务由 busybox 内置 crond 执行（`/etc/init.d/cron`）。HTTPS 证书使用 `libcurl4` 自带的 `ca-bundle`，无需额外 `ca-certificates`。安装时由包管理器自动拉取，无需手动安装。
 - **已验证目标**：OpenWrt 25.12 SDK 编译通过；烽火 HG5585F（Airoha AN7581，aarch64，PonWrt/OpenWrt）等 `all` 架构包可跨架构安装，前提是固件软件源提供上述依赖。
 
 ## 在线编译与下载
