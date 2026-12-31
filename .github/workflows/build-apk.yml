@@ -17,11 +17,9 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential clang flex bison g++ gawk \
-            gettext git libncurses5-dev libssl-dev python3 rsync unzip \
-            zlib1g-dev file xz-utils zstd
+          sudo apt-get install -y zstd
 
-      - name: Download OpenWrt 25.12 SDK
+      - name: Download OpenWrt 25.12 SDK (for apk tool)
         run: |
           SDK_FILE="openwrt-sdk-25.12.1-x86-64_gcc-14.3.0_musl.Linux-x86_64.tar.zst"
           for base in \
@@ -35,23 +33,47 @@ jobs:
           test -s sdk.tar.zst
           mkdir -p /tmp/ow-sdk
           unzstd -c sdk.tar.zst | tar -x -C /tmp/ow-sdk --strip-components=1
+          test -x /tmp/ow-sdk/staging_dir/host/bin/apk
 
-      - name: Prepare feeds and build apk
+      - name: Build apk with OpenWrt apk tool
         run: |
-          cd /tmp/ow-sdk
-          ./scripts/feeds update luci
-          ./scripts/feeds install luci
-          rm -rf package/luci-app-vlucky
-          cp -r "$GITHUB_WORKSPACE" package/luci-app-vlucky
-          rm -rf package/luci-app-vlucky/.git package/luci-app-vlucky/.github
-          make -j$(nproc) defconfig
-          make -j$(nproc) package/luci-app-vlucky/compile
+          set -e
+          VER=$(sed -n 's/^PKG_VERSION:=//p' "$GITHUB_WORKSPACE/Makefile")
+          REL=$(sed -n 's/^PKG_RELEASE:=//p' "$GITHUB_WORKSPACE/Makefile")
+          VERSION="${VER}-r${REL}"
+          PKG=/tmp/vlucky-pkg
+          rm -rf "$PKG" && mkdir -p "$PKG"
+          cp -r "$GITHUB_WORKSPACE/files/." "$PKG/"
+          chmod 0755 "$PKG/etc/init.d/"* "$PKG/usr/bin/"*
+          cat > /tmp/vlucky-post-install <<'EOF'
+          #!/bin/sh
+          /etc/init.d/vlucky-forward enable >/dev/null 2>&1
+          /usr/bin/vlucky-wol apply >/dev/null 2>&1
+          exit 0
+          EOF
+          chmod 0755 /tmp/vlucky-post-install
+          DEPS=$(sed -n '/^[[:space:]]*DEPENDS:=/{s/.*DEPENDS:=//;s/\\//g;s/+/ /g;p;}' "$GITHUB_WORKSPACE/Makefile" | tr -s ' ' | sed 's/^ //;s/ $//')
+          echo "Building luci-app-vlucky_${VERSION}_all.apk"
+          echo "Depends: $DEPS"
+          sudo /tmp/ow-sdk/staging_dir/host/bin/apk mkpkg \
+            --info "name:luci-app-vlucky" \
+            --info "version:${VERSION}" \
+            --info "description:LuCI frontend for Aliyun IPv6 DDNS, fw4 UDP connection limit, socat IPv6 port forward and Wake on LAN" \
+            --info "arch:noarch" \
+            --info "license:MIT" \
+            --info "origin:luci-app-vlucky" \
+            --info "maintainer:Vlucky" \
+            --script "post-install:/tmp/vlucky-post-install" \
+            --info "depends:${DEPS}" \
+            --files "$PKG" \
+            --output "/tmp/luci-app-vlucky_${VERSION}_all.apk"
+          ls -lh /tmp/luci-app-vlucky_*.apk
 
       - name: Upload apk artifact
         uses: actions/upload-artifact@v4
         with:
           name: luci-app-vlucky-apk
-          path: /tmp/ow-sdk/bin/packages/**/luci-app-vlucky*.apk
+          path: /tmp/luci-app-vlucky_*.apk
           if-no-files-found: error
 
       - name: Publish apk to Release
@@ -65,4 +87,4 @@ jobs:
             Includes: Aliyun IPv6 DDNS, fw4 UDP Connlimit, socat IPv6 Port Forward, Wake on LAN.
 
             Install: `apk add --allow-untrusted /tmp/luci-app-vlucky_*.apk`
-          files: /tmp/ow-sdk/bin/packages/**/luci-app-vlucky*.apk
+          files: /tmp/luci-app-vlucky_*.apk
