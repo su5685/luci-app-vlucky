@@ -144,16 +144,33 @@ function api_sync()
 end
 
 function api_interfaces()
-	local list = {}
+	local info, order = {}, {}
 	local p = io.popen("ip -o link show 2>/dev/null")
 	if p then
 		for line in p:lines() do
 			local name = line:match("^%d+:%s+([^:]+):")
 			if name and name ~= "lo" then
-				list[#list + 1] = name
+				info[name] = {}
+				order[#order + 1] = name
 			end
 		end
 		p:close()
+	end
+
+	local p6 = io.popen("ip -6 -o addr show scope global 2>/dev/null")
+	if p6 then
+		for line in p6:lines() do
+			local name, addr = line:match("^%d+:%s+([^:]+):%s+inet6%s+([^%s/]+)")
+			if name and addr and info[name] then
+				info[name][#info[name] + 1] = addr
+			end
+		end
+		p6:close()
+	end
+
+	local list = {}
+	for _, name in ipairs(order) do
+		list[#list + 1] = { name = name, ipv6 = info[name] }
 	end
 	respond({ ok = true, interfaces = list })
 end

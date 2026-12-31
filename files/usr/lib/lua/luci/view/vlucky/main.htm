@@ -43,7 +43,8 @@
 					<tr>
 						<th><%= _("Enable") %></th>
 						<th>RR</th>
-						<th><%= _("Interface") %></th>
+						<th><%= _("IPv6 source interface") %></th>
+						<th><%= _("Current IPv6 on interface") %></th>
 						<th><%= _("Suffix") %></th>
 						<th>Record ID</th>
 						<th></th>
@@ -54,6 +55,7 @@
 			<p class="vlk-hint" id="vlk-empty"><%= _("No records yet. Click Add record to create one.") %></p>
 			<div class="vlk-actions">
 				<button class="btn" id="vlk-add" type="button"><%= _("Add record") %></button>
+				<button class="btn" id="vlk-refresh" type="button"><%= _("Refresh interfaces") %></button>
 				<button class="btn cbi-button-action" id="vlk-save" type="button"><%= _("Save & apply") %></button>
 				<button class="btn cbi-button-positive" id="vlk-sync" type="button"><%= _("Sync now") %></button>
 			</div>
@@ -62,16 +64,17 @@
 	</div>
 </div>
 
-<datalist id="vlk-ifaces"></datalist>
-
 <style>
 .vlk-row { display: flex; gap: 10px; align-items: center; margin: 8px 0; flex-wrap: wrap; }
 .vlk-row > label { min-width: 140px; }
 .vlk-table { width: 100%; border-collapse: collapse; margin: 8px 0; }
-.vlk-table th, .vlk-table td { padding: 6px; text-align: left; border-bottom: 1px solid var(--border-color, #ccc); }
+.vlk-table th, .vlk-table td { padding: 6px; text-align: left; border-bottom: 1px solid var(--border-color, #ccc); vertical-align: top; }
 .vlk-table input, .vlk-table select { width: 100%; box-sizing: border-box; min-width: 70px; }
-.vlk-table .vlk-suffix { width: 90px; }
-.vlk-table .vlk-rid { width: 190px; }
+.vlk-table .vlk-iface { min-width: 130px; }
+.vlk-table .vlk-suffix { min-width: 80px; }
+.vlk-table .vlk-rid { min-width: 170px; }
+.vlk-ipv6 { font-family: var(--font-mono, monospace); font-size: 11px; white-space: pre-line; word-break: break-all; opacity: .85; }
+.vlk-ipv6-none { opacity: .5; font-style: italic; }
 .vlk-actions { display: flex; gap: 8px; align-items: center; margin: 12px 0; flex-wrap: wrap; }
 .vlk-output { min-height: 100px; max-height: 320px; overflow: auto; background: var(--background, #fff); color: var(--foreground, #222); border: 1px solid var(--border-color, #ccc); border-radius: 4px; padding: 8px; font-family: var(--font-mono, monospace); font-size: 12px; white-space: pre-wrap; }
 .vlk-hint { font-size: 12px; opacity: .7; margin: 6px 0 0; }
@@ -80,7 +83,7 @@
 <script>
 (function () {
 	var API = '<%= api_base %>';
-	var rows = [];
+	var ifaces = [];
 
 	function qs(data) {
 		var pairs = [];
@@ -115,12 +118,64 @@
 		document.getElementById('vlk-empty').style.display = n ? 'none' : '';
 	}
 
+	function findIface(name) {
+		for (var i = 0; i < ifaces.length; i++) {
+			if (ifaces[i].name === name) return ifaces[i];
+		}
+		return null;
+	}
+
+	function updateIpv6(tr) {
+		var name = tr.querySelector('[name="interface"]').value;
+		var cell = tr.querySelector('.vlk-ipv6');
+		var info = findIface(name);
+		var addrs = info && info.ipv6 ? info.ipv6 : [];
+		if (addrs.length) {
+			cell.textContent = addrs.join('\n');
+			cell.className = 'vlk-ipv6';
+		} else {
+			cell.textContent = '<%= _("no IPv6") %>';
+			cell.className = 'vlk-ipv6 vlk-ipv6-none';
+		}
+	}
+
+	function fillIfaceSelect(sel, selected) {
+		sel.innerHTML = '';
+		var found = false;
+		ifaces.forEach(function (info) {
+			var op = document.createElement('option');
+			op.value = info.name;
+			var addrs = info.ipv6 || [];
+			op.textContent = addrs.length
+				? info.name + ' - ' + addrs[0] + (addrs.length > 1 ? ' (+' + (addrs.length - 1) + ')' : '')
+				: info.name + ' (<%= _("no IPv6") %>)';
+			sel.appendChild(op);
+			if (info.name === selected) found = true;
+		});
+		if (selected && !found) {
+			var op2 = document.createElement('option');
+			op2.value = selected;
+			op2.textContent = selected + ' (<%= _("not present") %>)';
+			sel.appendChild(op2);
+		}
+		sel.value = selected || '';
+	}
+
+	function refreshInterfaceUI() {
+		Array.prototype.forEach.call(document.getElementById('vlk-rows').rows, function (tr) {
+			var sel = tr.querySelector('[name="interface"]');
+			fillIfaceSelect(sel, sel.value);
+			updateIpv6(tr);
+		});
+	}
+
 	function addRow(rec) {
 		rec = rec || { rr: '', interface: '', suffix: '', record_id: '', enabled: '1' };
 		var tr = document.createElement('tr');
 
-		function cell(el) {
+		function cell(el, cls) {
 			var td = document.createElement('td');
+			if (cls) td.className = cls;
 			td.appendChild(el);
 			tr.appendChild(td);
 		}
@@ -136,16 +191,37 @@
 		sel.value = rec.enabled === '1' ? '1' : '0';
 		cell(sel);
 
-		['rr', 'interface', 'suffix', 'record_id'].forEach(function (key) {
-			var inp = document.createElement('input');
-			inp.type = 'text';
-			inp.name = key;
-			inp.value = rec[key] || '';
-			if (key === 'interface') inp.setAttribute('list', 'vlk-ifaces');
-			if (key === 'suffix') inp.className = 'vlk-suffix';
-			if (key === 'record_id') inp.className = 'vlk-rid';
-			cell(inp);
-		});
+		var rr = document.createElement('input');
+		rr.type = 'text';
+		rr.name = 'rr';
+		rr.value = rec.rr || '';
+		cell(rr);
+
+		var ifaceSel = document.createElement('select');
+		ifaceSel.name = 'interface';
+		ifaceSel.className = 'vlk-iface';
+		fillIfaceSelect(ifaceSel, rec.interface || '');
+		ifaceSel.onchange = function () { updateIpv6(tr); };
+		cell(ifaceSel);
+
+		var addrCell = document.createElement('span');
+		addrCell.className = 'vlk-ipv6';
+		cell(addrCell, 'vlk-ipv6-cell');
+		updateIpv6(tr);
+
+		var suffix = document.createElement('input');
+		suffix.type = 'text';
+		suffix.name = 'suffix';
+		suffix.className = 'vlk-suffix';
+		suffix.value = rec.suffix || '';
+		cell(suffix);
+
+		var rid = document.createElement('input');
+		rid.type = 'text';
+		rid.name = 'record_id';
+		rid.className = 'vlk-rid';
+		rid.value = rec.record_id || '';
+		cell(rid);
 
 		var del = document.createElement('button');
 		del.type = 'button';
@@ -164,14 +240,12 @@
 	function readRows() {
 		var result = [];
 		Array.prototype.forEach.call(document.getElementById('vlk-rows').rows, function (tr) {
-			var inputs = tr.getElementsByTagName('input');
-			var sel = tr.getElementsByTagName('select')[0];
 			result.push({
-				enabled: sel.value,
-				rr: inputs[0].value.trim(),
-				interface: inputs[1].value.trim(),
-				suffix: inputs[2].value.trim(),
-				record_id: inputs[3].value.trim()
+				enabled: tr.querySelector('[name="enabled"]').value,
+				rr: tr.querySelector('[name="rr"]').value.trim(),
+				interface: tr.querySelector('[name="interface"]').value.trim(),
+				suffix: tr.querySelector('[name="suffix"]').value.trim(),
+				record_id: tr.querySelector('[name="record_id"]').value.trim()
 			});
 		});
 		return result;
@@ -207,7 +281,16 @@
 		});
 	}
 
+	function loadInterfaces() {
+		return get('interfaces').then(function (res) {
+			if (!res.ok) return;
+			ifaces = res.interfaces || [];
+			refreshInterfaceUI();
+		});
+	}
+
 	document.getElementById('vlk-add').onclick = function () { addRow(); };
+	document.getElementById('vlk-refresh').onclick = loadInterfaces;
 	document.getElementById('vlk-save').onclick = save;
 
 	document.getElementById('vlk-sync').onclick = function () {
@@ -238,14 +321,6 @@
 		updateEmpty();
 	});
 
-	get('interfaces').then(function (res) {
-		if (!res.ok) return;
-		var dl = document.getElementById('vlk-ifaces');
-		(res.interfaces || []).forEach(function (name) {
-			var op = document.createElement('option');
-			op.value = name;
-			dl.appendChild(op);
-		});
-	});
+	loadInterfaces();
 })();
 </script>
