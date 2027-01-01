@@ -135,3 +135,18 @@ jobs:
             apk add --allow-untrusted /tmp/luci-app-vlucky_1.0.0-r33_all.apk
             ```
           files: /tmp/luci-app-vlucky*_all.apk
+
+      - name: Remove obsolete assets from release (keep only current single package)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          ver=$(sed -n 's/^PKG_VERSION:=//p' Makefile)
+          rel=$(sed -n 's/^PKG_RELEASE:=//p' Makefile)
+          keep="luci-app-vlucky_${ver}-r${rel}_all.apk"
+          gh release view latest-apk --json assets --jq '.assets[].name' 2>/dev/null | \
+            while read -r asset; do
+              [ -n "$asset" ] || continue
+              [ "$asset" = "$keep" ] && continue
+              gh release delete-asset latest-apk "$asset" -y || true
+            done
