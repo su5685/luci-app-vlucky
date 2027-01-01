@@ -33,7 +33,7 @@ return view.extend({
 			vlk.message('正在通过 ' + iface + ' 唤醒 ' + mac + ' ...');
 			callWake(mac, iface).then((res) => {
 				vlk.message((res && res.ok ? '唤醒包已发送。\n' : '唤醒失败。\n') + ((res && res.output) || ''));
-			}).catch((e) => vlk.message('请求错误：' + e));
+			}).catch((e) => vlk.message(vlk.rpcError(e)));
 		}
 
 		function addRow(dev) {
@@ -123,7 +123,7 @@ return view.extend({
 			callSet(devices).then((res) => {
 				vlk.message((res && res.ok ? '已保存并生效。\n' : '保存失败。\n') + ((res && res.message) || ''));
 				apply(res);
-			}).catch((e) => vlk.message('请求错误：' + e));
+			}).catch((e) => vlk.message(vlk.rpcError(e)));
 		}
 
 		function wakeAll() {

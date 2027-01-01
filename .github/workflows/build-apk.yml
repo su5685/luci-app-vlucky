@@ -84,7 +84,10 @@ jobs:
                   with open(script, 'w', encoding='utf-8') as f:
                       f.write('#!/bin/sh\n' + spec['postinstall'] + '\n')
                   os.chmod(script, 0o755)
+                  # apk-tools 3 only runs post-install on a fresh install and
+                  # post-upgrade on an upgrade, so register the same script for both.
                   cmd += ['--script', 'post-install:' + script]
+                  cmd += ['--script', 'post-upgrade:' + script]
 
               out = '/tmp/%s_%s_all.apk' % (name, version)
               cmd += ['--files', pkg, '--output', out]
@@ -110,10 +113,10 @@ jobs:
             OpenWrt 25.12+ `.apk` packages (`PKGARCH:=all`), native JS + ucode LuCI, **no `luci-compat` / no Lua**.
 
             **推荐完整安装（单包一次装齐，依赖自动从固件源解析）**：
-            `luci-app-vlucky_1.0.0-r30_all.apk`
+            `luci-app-vlucky_1.0.0-r31_all.apk`
 
             ```sh
-            apk add --allow-untrusted /tmp/luci-app-vlucky_1.0.0-r30_all.apk
+            apk add --allow-untrusted /tmp/luci-app-vlucky_1.0.0-r31_all.apk
             ```
 
             也可选择拆分包按需安装（与上面的完整单包二选一，不要同时装）：

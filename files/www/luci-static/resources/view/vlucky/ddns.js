@@ -47,7 +47,7 @@ return view.extend({
 						out.textContent = (res && res.log)
 							? res.log
 							: '暂无日志：定时任务尚未执行，可点「立即同步」或等待下一次定时触发后再查看。';
-					}).catch((e) => vlk.message('请求错误：' + e));
+					}).catch((e) => vlk.message(vlk.rpcError(e)));
 				})
 			]),
 			E('p', { 'class': 'vlk-hint' }, '按所选间隔自动同步：1 分钟对应 * * * * *，10 分钟对应 */10 * * * *，60 分钟对应 0 * * * *。任务写入 /etc/crontabs/root 的 vlucky 标记块；每次定时或手动执行都会追加写入 /tmp/vlucky-ddns.log，可点「查看运行日志」或 SSH 执行 cat /tmp/vlucky-ddns.log 查看。')
@@ -208,8 +208,12 @@ return view.extend({
 			}
 			vlk.message('正在查询 RR=' + rr + ' 的 AAAA 解析记录...');
 			callLookupRecord(rr, ak.value.trim(), sk.value, domain.value.trim()).then((res) => {
-				if (!res || !res.ok) {
-					let msg = (res && res.message) ? res.message : '';
+			if (typeof res === 'number') {
+				vlk.message(vlk.rpcStatus(res));
+				return;
+			}
+			if (!res || !res.ok) {
+				let msg = (res && res.message) ? res.message : '';
 					if (!msg) {
 						try {
 							msg = '查询记录 ID 失败（RPC 返回异常：' + JSON.stringify(res) + '）';
@@ -255,7 +259,7 @@ return view.extend({
 					])
 				]);
 			}).catch((e) => {
-				vlk.message('请求错误：' + ((e && e.message) ? e.message : e));
+				vlk.message(vlk.rpcError(e));
 			});
 		}
 
@@ -275,12 +279,12 @@ return view.extend({
 				domain.value.trim()
 			).then((res) => {
 				if (!res || !res.ok) {
-					vlk.message('配置保存失败');
+					vlk.message(vlk.rpcStatus(res) || '配置保存失败');
 					return false;
 				}
 				return callSetRecords(rows).then((r2) => {
 					if (!r2 || !r2.ok) {
-						vlk.message((r2 && r2.message) || '记录保存失败');
+						vlk.message(vlk.rpcStatus(r2) || (r2 && r2.message) || '记录保存失败');
 						return false;
 					}
 					sk.value = '';
@@ -289,7 +293,7 @@ return view.extend({
 					return true;
 				});
 			}).catch((e) => {
-				vlk.message('请求错误：' + e);
+				vlk.message(vlk.rpcError(e));
 				return false;
 			});
 		}
@@ -306,7 +310,7 @@ return view.extend({
 						if (!res || !res.ok) return;
 						ifaces = res.interfaces || [];
 						refreshInterfaceUI();
-					}).catch((e) => vlk.message('请求错误：' + e));
+					}).catch((e) => vlk.message(vlk.rpcError(e)));
 				}),
 				vlk.button('保存并生效', 'cbi-button-action', () => save()),
 				vlk.button('立即同步', 'cbi-button-positive', () => {
@@ -316,7 +320,7 @@ return view.extend({
 						return callSync().then((res) => {
 							vlk.message((res && res.ok ? '[退出码 ' + res.code + ']\n' : '同步失败\n') + ((res && res.output) || ''));
 						});
-					}).catch((e) => vlk.message('请求错误：' + e));
+					}).catch((e) => vlk.message(vlk.rpcError(e)));
 				})
 			]),
 			out

@@ -107,7 +107,7 @@ return view.extend({
 				const msg = (res && res.message) || (res && res.ok ? '' : '无错误输出，退出码 ' + (res && res.code));
 				vlk.message((res && res.ok ? '已生效。\n' : '应用失败。\n') + msg);
 				return callGet().then(apply);
-			}).catch((e) => vlk.message('请求错误：' + e));
+			}).catch((e) => vlk.message(vlk.rpcError(e)));
 		}
 
 		function disable() {
@@ -120,7 +120,7 @@ return view.extend({
 				const msg = (res && res.message) || (res && res.ok ? '' : '无错误输出，退出码 ' + (res && res.code));
 				vlk.message((res && res.ok ? '已关闭限制并重启防火墙。\n' : '关闭失败。\n') + msg);
 				return callGet().then(apply);
-			}).catch((e) => vlk.message('请求错误：' + e));
+			}).catch((e) => vlk.message(vlk.rpcError(e)));
 		}
 
 		root.appendChild(vlk.section('当前状态', [

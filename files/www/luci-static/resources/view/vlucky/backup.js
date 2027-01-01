@@ -66,7 +66,7 @@ return view.extend({
 				setOut('备份已生成：DNS 记录 ' + doc.records.length + ' 条，端口转发 ' + doc.forward.length +
 					' 条，唤醒设备 ' + doc.wol.length + ' 台，连接数限制 ' + ((doc.connlimit.subnets || []).length) +
 					' 个网段。文件包含 AccessKey Secret 明文，请妥善保管。');
-			}).catch((e) => setOut('请求错误：' + e));
+			}).catch((e) => setOut(vlk.rpcError(e)));
 		}
 
 		function download() {
@@ -125,7 +125,7 @@ return view.extend({
 				if (ok)
 					exportBox.value = '';
 				currentJson = '';
-			}).catch((e) => setOut('请求错误：' + e));
+			}).catch((e) => setOut(vlk.rpcError(e)));
 		}
 
 		const importSec = vlk.section('导入配置', [

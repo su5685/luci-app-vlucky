@@ -61,19 +61,21 @@ make package/luci-app-vlucky/compile
 **完整安装（推荐，一次下载、一条命令）**：
 
 ```sh
-wget -O /tmp/luci-app-vlucky.apk https://github.com/su5685/luci-app-vlucky/releases/download/latest-apk/luci-app-vlucky_1.0.0-r30_all.apk
+wget -O /tmp/luci-app-vlucky.apk https://github.com/su5685/luci-app-vlucky/releases/download/latest-apk/luci-app-vlucky_1.0.0-r31_all.apk
 apk add --allow-untrusted /tmp/luci-app-vlucky.apk
 ```
 
 **按需只装某几个模块**（例如只装 DDNS 与 WOL；把需要的子包都下到 `/tmp` 再一次性安装）：
 
 ```sh
-apk add --allow-untrusted /tmp/luci-app-vlucky-base_1.0.0-r30_all.apk \
-  /tmp/luci-app-vlucky-ddns_1.0.0-r30_all.apk \
-  /tmp/luci-app-vlucky-wol_1.0.0-r30_all.apk
+apk add --allow-untrusted /tmp/luci-app-vlucky-base_1.0.0-r31_all.apk \
+  /tmp/luci-app-vlucky-ddns_1.0.0-r31_all.apk \
+  /tmp/luci-app-vlucky-wol_1.0.0-r31_all.apk
 ```
 
 菜单会根据已安装的模块自动显示对应页面（通过 `menu.d` 的 `depends.fs` 判断脚本是否存在）。若提示缺少依赖，先执行 `apk update`；若提示 `kmod-nft-connlimit` 不存在，说明该固件内核未开启对应选项或软件源不完整。
+
+> **覆盖升级时自动生效**：apk-tools 3 全新安装运行 `post-install` 脚本、覆盖升级运行 `post-upgrade` 脚本，本包把同一份安装脚本同时注册为两者，因此新装或升级后都会自动重启 rpcd 重新加载 ucode 后端，并重新应用 DDNS 定时、端口转发、连接数限制与网络唤醒配置。若页面出现「后端接口尚未加载（ubus code 3 / 方法未找到）」，SSH 执行 `/etc/init.d/rpcd restart` 后刷新页面即可恢复。
 
 安装后在 LuCI **系统 → Vlucky** 下配置：
 

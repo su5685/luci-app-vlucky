@@ -132,7 +132,7 @@ return view.extend({
 			callSet(rules).then((res) => {
 				vlk.message((res && res.ok ? '已生效。\n' : '应用失败。\n') + ((res && res.message) || ''));
 				return callGet().then(apply);
-			}).catch((e) => vlk.message('请求错误：' + e));
+			}).catch((e) => vlk.message(vlk.rpcError(e)));
 		}
 
 		root.appendChild(vlk.section('当前状态', [
