@@ -24,14 +24,9 @@
 
 | 包 | 依赖 | 说明 |
 | --- | --- | --- |
-| `luci-app-vlucky` | `luci-base`、`curl`、`openssl-util`、`ip`、`firewall4`、`kmod-nft-connlimit`、`socat`、`etherwake` | **完整单包（推荐）**，一次下载一次安装，全部依赖由 apk 从固件软件源自动解析 |
-| `luci-app-vlucky-base` | `luci-base` | 按需拆包：公共 UCI 配置、菜单、ACL、ucode RPC、公共 JS |
-| `luci-app-vlucky-ddns` | `+base`、`curl`、`openssl-util`、`ip` | `ip` 为虚拟依赖，`ip-tiny` 或 `ip-full` 任一均可，避免冲突 |
-| `luci-app-vlucky-connlimit` | `+base`、`firewall4`、`kmod-nft-connlimit` | fw4 连接数限制 |
-| `luci-app-vlucky-forward` | `+base`、`socat`、`firewall4` | socat 转发与 fw4 放行 |
-| `luci-app-vlucky-wol` | `+base`、`etherwake` | 定时与立即唤醒 |
+| `luci-app-vlucky` | `luci-base`、`curl`、`openssl-util`、`ip`、`firewall4`、`kmod-nft-connlimit`、`socat`、`etherwake` | **唯一总包**（自 r33 起不再提供拆分包），一次下载一次安装，全部依赖由 apk 从固件软件源自动解析 |
 
-> 完整单包与拆分包**二选一**，不要同时安装（两者包含相同文件，会冲突）。拆分包仅存在于本仓库 Release，不在路由器官方源中，因此按需安装时需把 `base` 与所需模块包一起下载到 `/tmp` 再交给 `apk add`。
+> `ip` 为虚拟依赖，`ip-tiny` 或 `ip-full` 任一均可，避免冲突。从旧版拆分包（`-base` / `-ddns` / `-connlimit` / `-forward` / `-wol`）迁移时，先 `apk del` 这些拆分包（保留 `/etc/config/vlucky`），再安装本总包即可。
 
 - **不再包含**：`luci-compat`、`luci-mod-admin-full`、`ca-certificates`、Lua 控制器与 `.htm` 模板。HTTPS 证书由 `libcurl` 自带的 `ca-bundle` 提供。
 - **定时任务**：由 busybox 内置 crond 执行（`/etc/init.d/cron`）。DDNS 与 WOL 的定时行分别以 `# >>> vlucky ddns >>>`、`# >>> vlucky wol >>>` 标记块写入 `/etc/crontabs/root`，保留用户其他 cron 任务；不再使用独立 crontab 文件（BusyBox crond 以文件名为用户名，非 root 文件名会被跳过）。
@@ -39,7 +34,7 @@
 
 ## 在线编译与下载
 
-仓库带 GitHub Actions 工作流 `.github/workflows/build-apk.yml`，使用 OpenWrt 25.12 SDK 自带的 `apk mkpkg` 直接打包纯文件包（无需编译 OpenSSL、内核模块等整条依赖链）。包清单统一维护在 `packages.json`。
+仓库带 GitHub Actions 工作流 `.github/workflows/build-apk.yml`，使用 OpenWrt 25.12 SDK 自带的 `apk mkpkg` 直接打包纯文件包（无需编译 OpenSSL、内核模块等整条依赖链）。包清单统一维护在 `packages.json`（仅 `luci-app-vlucky` 一个总包）。
 
 - **直接下载成品**：[Releases / latest-apk](https://github.com/su5685/luci-app-vlucky/releases/tag/latest-apk)
 - **手动触发编译**：仓库 **Actions → Build OpenWrt apk → Run workflow**，或推送提交到 `main` 自动触发；产物在 **Artifacts（`luci-app-vlucky-apk`）** 并自动更新到上述 Release。
@@ -58,22 +53,14 @@ make package/luci-app-vlucky/compile
 
 ## 安装与使用
 
-**完整安装（推荐，一次下载、一条命令）**：
+**安装（唯一总包，一次下载、一条命令，全部模块一次装齐）**：
 
 ```sh
-wget -O /tmp/luci-app-vlucky.apk https://github.com/su5685/luci-app-vlucky/releases/download/latest-apk/luci-app-vlucky_1.0.0-r32_all.apk
+wget -O /tmp/luci-app-vlucky.apk https://github.com/su5685/luci-app-vlucky/releases/download/latest-apk/luci-app-vlucky_1.0.0-r33_all.apk
 apk add --allow-untrusted /tmp/luci-app-vlucky.apk
 ```
 
-**按需只装某几个模块**（例如只装 DDNS 与 WOL；把需要的子包都下到 `/tmp` 再一次性安装）：
-
-```sh
-apk add --allow-untrusted /tmp/luci-app-vlucky-base_1.0.0-r32_all.apk \
-  /tmp/luci-app-vlucky-ddns_1.0.0-r32_all.apk \
-  /tmp/luci-app-vlucky-wol_1.0.0-r32_all.apk
-```
-
-菜单会根据已安装的模块自动显示对应页面（通过 `menu.d` 的 `depends.fs` 判断脚本是否存在）。若提示缺少依赖，先执行 `apk update`；若提示 `kmod-nft-connlimit` 不存在，说明该固件内核未开启对应选项或软件源不完整。
+若提示缺少依赖，先执行 `apk update`；若提示 `kmod-nft-connlimit` 不存在，说明该固件内核未开启对应选项或软件源不完整。
 
 > **覆盖升级时自动生效**：apk-tools 3 全新安装运行 `post-install` 脚本、覆盖升级运行 `post-upgrade` 脚本，本包把同一份安装脚本同时注册为两者，因此新装或升级后都会自动重启 rpcd 重新加载 ucode 后端，并重新应用 DDNS 定时、端口转发、连接数限制与网络唤醒配置。若页面出现「后端接口尚未加载（ubus code 3 / 方法未找到）」，SSH 执行 `/etc/init.d/rpcd restart` 后刷新页面即可恢复。
 
@@ -116,7 +103,7 @@ apk add --allow-untrusted /tmp/luci-app-vlucky-base_1.0.0-r32_all.apk \
 - **端口转发**：停止并 disable `vlucky-forward` 服务（socat 进程随之退出），删除 `/etc/config/firewall` 中 `vlucky_forward_tcp` / `vlucky_forward_udp` 放行规则，重启防火墙；
 - **清理后**：`post-deinstall` 重启 `rpcd`（卸载内存中的 `vlucky` ubus 对象）并清除 LuCI 菜单缓存。
 
-**保留不动的是 `/etc/config/vlucky`**（只要固件的 apk 保护策略保留它）：你的 DDNS 凭据/记录、连接数限制网段、端口转发规则、WOL 设备与定时都还在，重新安装后 `postinst` 会按这份配置自动重建定时任务、防火墙规则与 socat 进程。如果不希望卸载后还留配置，可手动 `rm -f /etc/config/vlucky`，或在卸载前到「配置备份」页导出留底。拆分安装时，各模块包只清理自己模块的残留；卸载 `luci-app-vlucky-base` 或完整单包则做全部清理。
+**保留不动的是 `/etc/config/vlucky`**（只要固件的 apk 保护策略保留它）：你的 DDNS 凭据/记录、连接数限制网段、端口转发规则、WOL 设备与定时都还在，重新安装后 `postinst` 会按这份配置自动重建定时任务、防火墙规则与 socat 进程。如果不希望卸载后还留配置，可手动 `rm -f /etc/config/vlucky`，或在卸载前到「配置备份」页导出留底。
 
 ## 模块隔离与冲突校验
 
@@ -135,14 +122,14 @@ apk add --allow-untrusted /tmp/luci-app-vlucky-base_1.0.0-r32_all.apk \
 - **定时任务**：DDNS 与 WOL 各自在 `/etc/crontabs/root` 中维护独立标记块（`# >>> vlucky ddns >>>` 与 `# >>> vlucky wol >>>`），互不覆盖，也不改动块外的用户任务。旧版本曾写入 `/etc/crontabs/vlucky`、`/etc/crontabs/vlucky-wol`，但 BusyBox crond 以 crontab 文件名为用户名，`vlucky` 不是系统用户，会报 `user vlucky: no such user` 并跳过，因此 r22 起改用 root 标记块并在启动/安装时自动清理旧文件。
 - **防火墙规则**：Connlimit 生成 `chain connlimit_forward`（hook forward，priority 1，nftables.d include）；Forward 通过 `uci` 维护 `/etc/config/firewall` 中专属的 `vlucky_forward_tcp` / `vlucky_forward_udp` 通信规则（`src=wan`、入站 IPv6、目标为本设备、按协议放行监听端口），使放行规则进入 fw4 自身 input 链，避免被 fw4 默认 `policy drop` 覆盖。两者都带 `fw4 check` 失败自动回滚；只删除/重建自己前缀的规则段，不影响用户其他防火墙规则。
 - **进程与启动**：`/etc/init.d/vlucky`（START=95，管 DDNS cron）与 `/etc/init.d/vlucky-forward`（START=96，procd 管 socat）是不同服务；`postinst` 自动 enable 这两个服务、重启 `vlucky` 写入 DDNS 定时块并生成 WOL 默认定时规则。
-- **RPC 后端**：所有模块共用 `/usr/share/rpcd/ucode/vlucky` 一个 ucode 插件、一个 ACL 组 `luci-app-vlucky`，各方法彼此独立，无全局可变状态（每次调用重新加载 UCI cursor）。`luci-app-vlucky-base` 的 `postinst` 会自动 `/etc/init.d/rpcd restart`，无需重启路由器即可注册新的 ubus 对象与 ACL。
+- **RPC 后端**：所有模块共用 `/usr/share/rpcd/ucode/vlucky` 一个 ucode 插件、一个 ACL 组 `luci-app-vlucky`，各方法彼此独立，无全局可变状态（每次调用重新加载 UCI cursor）。`luci-app-vlucky` 的 `postinst` 会自动 `/etc/init.d/rpcd restart`，无需重启路由器即可注册新的 ubus 对象与 ACL。
 - **唯一边界情况**：UCI 提交是「整份配置读进内存再写回」，若在**同一瞬间**分别在两个页面点保存，后提交的进程可能覆盖先提交的段改动。人工逐页操作不会触发；如需规避，避免并发保存即可。
 
 ## 源码结构
 
 ```text
 luci-app-vlucky/
-├── Makefile                                   # OpenWrt 多包定义与 apk 依赖
+├── Makefile                                   # OpenWrt 单包定义与 apk 依赖
 ├── packages.json                              # 在线打包清单（文件、依赖、安装/卸载钩子）
 ├── files/
 │   ├── lib/upgrade/keep.d/vlucky                # sysupgrade 保留清单
