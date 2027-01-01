@@ -152,8 +152,14 @@ lookup_records() {
 	local string_to_sign="GET&%2F&$(urlencode "$qs")"
 	local sig=$(sign "$string_to_sign" "${ACCESS_KEY_SECRET}&")
 	local url="https://alidns.aliyuncs.com/?${qs}&Signature=$(urlencode "$sig")"
-	local response=$(curl -s --connect-timeout 10 "$url")
+	local response curl_rc
+	response=$(curl -s --connect-timeout 8 --max-time 15 "$url")
+	curl_rc=$?
 
+	if [ "$curl_rc" -ne 0 ] && [ -z "$response" ]; then
+		echo "请求阿里云 API 失败（curl 退出码 ${curl_rc}，请检查路由器网络/DNS 与系统时间）" >&2
+		return 1
+	fi
 	if [ -z "$response" ]; then
 		echo "请求阿里云 API 失败（无响应，请检查路由器网络）" >&2
 		return 1
@@ -280,7 +286,7 @@ main() {
 
 case "$1" in
 	run|"") main ;;
-	lookup) shift; lookup_records "$1" ;;
+	lookup) shift; lookup_records "$1"; exit $? ;;
 	*)
 		echo "Usage: $0 [run|lookup <rr>]" >&2
 		exit 1

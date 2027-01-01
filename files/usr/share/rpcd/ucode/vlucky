@@ -533,45 +533,57 @@ const methods = {
 	lookup_record_id: {
 		args: { rr: '', access_key_id: '', access_key_secret: '', domain: '' },
 		call: function(request) {
-			const a = request.args ?? {};
-			const rr = trimstr(a.rr);
-			if (rr == '')
-				return { ok: false, message: '请先填写主机记录（RR）' };
-			if (match(rr, /\s/))
-				return { ok: false, message: '主机记录（RR）不能包含空白字符' };
+			try {
+				const a = request.args ?? {};
+				const rr = trimstr(a.rr);
+				if (rr == '')
+					return { ok: false, message: '请先填写主机记录（RR）' };
+				if (match(rr, /\s/))
+					return { ok: false, message: '主机记录（RR）不能包含空白字符' };
 
-			const g = load_uci().get_all('vlucky', 'general') ?? {};
-			const ak = trimstr(a.access_key_id) || trimstr(g.access_key_id);
-			const sk = trimstr(a.access_key_secret) || trimstr(g.access_key_secret);
-			const dom = trimstr(a.domain) || trimstr(g.domain);
-			if (ak == '' || sk == '' || dom == '')
-				return { ok: false, message: '请先填写 AccessKey ID、AccessKey Secret 和域名（Secret 已保存时留空即可）' };
+				const g = load_uci().get_all('vlucky', 'general') ?? {};
+				const ak = trimstr(a.access_key_id) || trimstr(g.access_key_id);
+				const sk = trimstr(a.access_key_secret) || trimstr(g.access_key_secret);
+				const dom = trimstr(a.domain) || trimstr(g.domain);
+				if (ak == '' || sk == '' || dom == '')
+					return { ok: false, message: '请先填写 AccessKey ID、AccessKey Secret 和域名（Secret 已保存时留空即可）' };
 
-			const cmd = `VLUCKY_AK=${shellquote(ak)} VLUCKY_SK=${shellquote(sk)} VLUCKY_DOMAIN=${shellquote(dom)} ${shellquote(SYNC_SCRIPT)} lookup ${shellquote(rr)} 2>&1`;
-			const res = run(cmd);
-			if (res.code != 0)
-				return { ok: false, message: trim(res.output) || '查询阿里云解析记录失败' };
+				const cmd = `VLUCKY_AK=${shellquote(ak)} VLUCKY_SK=${shellquote(sk)} VLUCKY_DOMAIN=${shellquote(dom)} ${shellquote(SYNC_SCRIPT)} lookup ${shellquote(rr)} 2>&1`;
+				const res = run(cmd);
+				if (res.code != 0) {
+					const out = trim(res.output);
+					return { ok: false, message: out != '' ? out : '查询阿里云解析记录失败（脚本退出码 ' + res.code + '）' };
+				}
 
-			const records = [];
-			for (let line in split(res.output, '\n')) {
-				const t = trim(line);
-				if (t == '')
-					continue;
-				const p = split(t, '\t');
-				if (length(p) < 4 || p[0] == '')
-					continue;
-				push(records, {
-					record_id: p[0],
-					value: p[1],
-					line: p[2],
-					status: p[3]
-				});
+				const records = [];
+				for (let line in split(res.output, '\n')) {
+					const t = trim(line);
+					if (t == '')
+						continue;
+					const p = split(t, '\t');
+					if (length(p) < 4 || p[0] == '')
+						continue;
+					push(records, {
+						record_id: p[0],
+						value: p[1],
+						line: p[2],
+						status: p[3]
+					});
+				}
+
+				if (length(records) == 0) {
+					const raw = trim(res.output);
+					if (raw == '')
+						return { ok: false, message: `未找到 RR=${rr} 的 AAAA 解析记录（脚本无返回数据），请确认域名与主机记录是否正确、记录类型是否为 AAAA` };
+					return { ok: false, message: `未找到 RR=${rr} 的 AAAA 解析记录，请确认域名与主机记录是否正确、记录类型是否为 AAAA；返回内容：` + substr(raw, 0, 200) };
+				}
+
+				return { ok: true, records: records };
+			} catch (e) {
+				let em = '';
+				try { em = '' + e; } catch (e2) { em = '未知异常'; }
+				return { ok: false, message: '查询记录 ID 内部错误：' + em };
 			}
-
-			if (length(records) == 0)
-				return { ok: false, message: `未找到 RR=${rr} 的 AAAA 解析记录，请确认域名与主机记录是否正确、记录类型是否为 AAAA` };
-
-			return { ok: true, records: records };
 		}
 	},
 

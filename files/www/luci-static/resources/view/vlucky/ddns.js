@@ -16,7 +16,8 @@ const callInterfaces = rpc.declare({ object: 'vlucky', method: 'get_interfaces' 
 const callGetLog = rpc.declare({ object: 'vlucky', method: 'get_log' });
 const callLookupRecord = rpc.declare({
 	object: 'vlucky', method: 'lookup_record_id',
-	params: ['rr', 'access_key_id', 'access_key_secret', 'domain']
+	params: ['rr', 'access_key_id', 'access_key_secret', 'domain'],
+	reject: true
 });
 
 return view.extend({
@@ -208,7 +209,15 @@ return view.extend({
 			vlk.message('正在查询 RR=' + rr + ' 的 AAAA 解析记录...');
 			callLookupRecord(rr, ak.value.trim(), sk.value, domain.value.trim()).then((res) => {
 				if (!res || !res.ok) {
-					vlk.message((res && res.message) || '查询记录 ID 失败');
+					let msg = (res && res.message) ? res.message : '';
+					if (!msg) {
+						try {
+							msg = '查询记录 ID 失败（RPC 返回异常：' + JSON.stringify(res) + '）';
+						} catch (e) {
+							msg = '查询记录 ID 失败（RPC 返回异常：' + res + '）';
+						}
+					}
+					vlk.message(msg);
 					return;
 				}
 				const list = res.records || [];
@@ -245,7 +254,9 @@ return view.extend({
 						vlk.button('取消', '', () => ui.hideModal())
 					])
 				]);
-			}).catch((e) => vlk.message('请求错误：' + e));
+			}).catch((e) => {
+				vlk.message('请求错误：' + ((e && e.message) ? e.message : e));
+			});
 		}
 
 		function save() {
