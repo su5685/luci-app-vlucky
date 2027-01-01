@@ -1,6 +1,7 @@
 'use strict';
 'require view';
 'require rpc';
+'require ui';
 'require view.vlucky.common as vlk';
 
 const callGetConfig = rpc.declare({ object: 'vlucky', method: 'get_config' });
@@ -13,6 +14,10 @@ const callSetRecords = rpc.declare({ object: 'vlucky', method: 'set_records', pa
 const callSync = rpc.declare({ object: 'vlucky', method: 'sync' });
 const callInterfaces = rpc.declare({ object: 'vlucky', method: 'get_interfaces' });
 const callGetLog = rpc.declare({ object: 'vlucky', method: 'get_log' });
+const callLookupRecord = rpc.declare({
+	object: 'vlucky', method: 'lookup_record_id',
+	params: ['rr', 'access_key_id', 'access_key_secret', 'domain']
+});
 
 return view.extend({
 	load() {
@@ -176,7 +181,10 @@ return view.extend({
 
 			const rid = vlk.input(r.record_id || '', 'vlk-rid');
 			rid.name = 'record_id';
-			cell(rid);
+			cell(E('div', { 'class': 'vlk-ridbox' }, [
+				rid,
+				vlk.button('查询ID', 'vlk-mini', () => lookupId(tr))
+			]));
 
 			cell(vlk.button('X', 'cbi-button-negative', () => {
 				tbody.removeChild(tr);
@@ -202,7 +210,77 @@ return view.extend({
 			return result;
 		}
 
+		function validateRows(rows) {
+			for (let i = 0; i < rows.length; i++) {
+				const r = rows[i], n = i + 1;
+				if (!r.rr)
+					return '第 ' + n + ' 行：请填写主机记录（RR）';
+				if (!r.interface)
+					return '第 ' + n + ' 行：请选择 IPv6 来源接口';
+				if (!r.record_id)
+					return '第 ' + n + ' 行：缺少阿里云记录 ID，可点该行的「查询ID」自动获取，或在阿里云 DNS 控制台查看';
+				if (/\s/.test(r.rr) || /\s/.test(r.record_id))
+					return '第 ' + n + ' 行：主机记录或记录 ID 含有空白字符';
+			}
+			return '';
+		}
+
+		function lookupId(tr) {
+			const rr = tr.querySelector('[name="rr"]').value.trim();
+			if (!rr) {
+				vlk.message('请先填写该行的主机记录（RR），再点「查询ID」。');
+				return;
+			}
+			vlk.message('正在查询 RR=' + rr + ' 的 AAAA 解析记录...');
+			callLookupRecord(rr, ak.value.trim(), sk.value, domain.value.trim()).then((res) => {
+				if (!res || !res.ok) {
+					vlk.message((res && res.message) || '查询记录 ID 失败');
+					return;
+				}
+				const list = res.records || [];
+				const rid = tr.querySelector('[name="record_id"]');
+				if (list.length === 1) {
+					rid.value = list[0].record_id;
+					vlk.message('已填入记录 ID：' + list[0].record_id + '（当前值：' + list[0].value + '）');
+					return;
+				}
+				const rows = [];
+				for (let rec of list) {
+					rows.push(E('tr', {}, [
+						E('td', {}, rec.record_id),
+						E('td', { 'class': 'vlk-ipv6' }, rec.value),
+						E('td', {}, rec.line || '-'),
+						E('td', {}, rec.status === 'ENABLE' ? '启用' : (rec.status || '-')),
+						E('td', {}, vlk.button('选用', 'cbi-button-action vlk-mini', () => {
+							rid.value = rec.record_id;
+							ui.hideModal();
+							vlk.message('已填入记录 ID：' + rec.record_id);
+						}))
+					]));
+				}
+				ui.showModal('选择解析记录（RR=' + rr + '）', [
+					E('p', {}, '该主机记录下有多条 AAAA 记录，请选择要绑定的那一条：'),
+					E('table', { 'class': 'vlk-table' }, [
+						E('thead', {}, [E('tr', {}, [
+							E('th', {}, '记录 ID'), E('th', {}, '当前值'),
+							E('th', {}, '线路'), E('th', {}, '状态'), E('th', {}, '')
+						])]),
+						E('tbody', {}, rows)
+					]),
+					E('div', { 'class': 'vlk-actions' }, [
+						vlk.button('取消', '', () => ui.hideModal())
+					])
+				]);
+			}).catch((e) => vlk.message('请求错误：' + e));
+		}
+
 		function save() {
+			const rows = readRows();
+			const err = validateRows(rows);
+			if (err) {
+				vlk.message('保存失败：' + err);
+				return Promise.resolve(false);
+			}
 			return callSetConfig(
 				enabled.checked ? '1' : '0',
 				interval.value,
@@ -215,9 +293,9 @@ return view.extend({
 					vlk.message('配置保存失败');
 					return false;
 				}
-				return callSetRecords(readRows()).then((r2) => {
+				return callSetRecords(rows).then((r2) => {
 					if (!r2 || !r2.ok) {
-						vlk.message('记录保存失败');
+						vlk.message((r2 && r2.message) || '记录保存失败');
 						return false;
 					}
 					sk.value = '';
@@ -233,7 +311,7 @@ return view.extend({
 
 		const records = vlk.section('DNS 解析记录', [
 			E('p', { 'class': 'vlk-hint' },
-				'主机记录（RR）即域名前缀，如 @、www、su02，与上方「域名」拼成完整域名；阿里云记录 ID 可在阿里云 DNS 控制台的记录列表查看。'),
+				'主机记录（RR）即域名前缀，如 @、www、su02，与上方「域名」拼成完整域名。每条记录都必须绑定阿里云记录 ID（修改解析接口的必需参数）：填好 RR、接口和凭据后，点该行「查询ID」即可自动查询并填入；也可在阿里云 DNS 控制台的解析设置中查看记录 ID。'),
 			noIpv6,
 			table, empty,
 			E('div', { 'class': 'vlk-actions' }, [

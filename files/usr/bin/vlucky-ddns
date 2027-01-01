@@ -4,9 +4,10 @@
 
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 
-ACCESS_KEY_ID="$(uci -q get vlucky.general.access_key_id)"
-ACCESS_KEY_SECRET="$(uci -q get vlucky.general.access_key_secret)"
-DOMAIN="$(uci -q get vlucky.general.domain)"
+# 允许调用方（ucode 查询记录 ID 时）用环境变量临时覆盖 UCI 中的凭据
+ACCESS_KEY_ID="${VLUCKY_AK:-$(uci -q get vlucky.general.access_key_id 2>/dev/null)}"
+ACCESS_KEY_SECRET="${VLUCKY_SK:-$(uci -q get vlucky.general.access_key_secret 2>/dev/null)}"
+DOMAIN="${VLUCKY_DOMAIN:-$(uci -q get vlucky.general.domain 2>/dev/null)}"
 
 LOG_FILE=/tmp/vlucky-ddns.log
 
@@ -108,6 +109,73 @@ query_current_value() {
 		i=$((i + 1))
 	done
 	echo ""
+}
+
+api_request_error() {
+	local response="$1"
+	local code msg
+	code=$(echo "$response" | grep -o '"Code":"[^"]*"' | head -1 | sed 's/"Code":"//;s/"//')
+	if [ -n "$code" ] && [ "$code" != "200" ]; then
+		msg=$(echo "$response" | grep -o '"Message":"[^"]*"' | head -1 | sed 's/"Message":"//;s/"//')
+		echo "阿里云 API 返回错误：${code} - ${msg}" >&2
+		return 0
+	fi
+	return 1
+}
+
+# 按 RR 查询域名下全部 AAAA 记录，每行输出：RecordId<TAB>Value<TAB>Line<TAB>Status
+lookup_records() {
+	local rr="$1"
+	if [ -z "$rr" ]; then
+		echo "主机记录（RR）不能为空" >&2
+		return 1
+	fi
+	if [ -z "$ACCESS_KEY_ID" ] || [ -z "$ACCESS_KEY_SECRET" ] || [ -z "$DOMAIN" ]; then
+		echo "请先填写 AccessKey ID、AccessKey Secret 和域名" >&2
+		return 1
+	fi
+
+	local timestamp=$(date -u '+%Y-%m-%dT%H:%M:%SZ')
+	local nonce=$(cat /proc/sys/kernel/random/uuid 2>/dev/null || echo "$timestamp")
+	local qs="AccessKeyId=$(urlencode "$ACCESS_KEY_ID")"
+	qs="${qs}&Action=$(urlencode "DescribeDomainRecords")"
+	qs="${qs}&DomainName=$(urlencode "$DOMAIN")"
+	qs="${qs}&Format=$(urlencode "JSON")"
+	qs="${qs}&PageSize=$(urlencode "500")"
+	qs="${qs}&RR=$(urlencode "$rr")"
+	qs="${qs}&SignatureMethod=$(urlencode "HMAC-SHA1")"
+	qs="${qs}&SignatureNonce=$(urlencode "$nonce")"
+	qs="${qs}&SignatureVersion=$(urlencode "1.0")"
+	qs="${qs}&Timestamp=$(urlencode "$timestamp")"
+	qs="${qs}&Type=$(urlencode "AAAA")"
+	qs="${qs}&Version=$(urlencode "2015-01-09")"
+	local string_to_sign="GET&%2F&$(urlencode "$qs")"
+	local sig=$(sign "$string_to_sign" "${ACCESS_KEY_SECRET}&")
+	local url="https://alidns.aliyuncs.com/?${qs}&Signature=$(urlencode "$sig")"
+	local response=$(curl -s --connect-timeout 10 "$url")
+
+	if [ -z "$response" ]; then
+		echo "请求阿里云 API 失败（无响应，请检查路由器网络）" >&2
+		return 1
+	fi
+	if api_request_error "$response"; then
+		return 1
+	fi
+
+	printf '%s' "$response" | awk '
+	{
+		gsub(/\},\{/, "}\n{")
+		n = split($0, rec, "\n")
+		for (i = 1; i <= n; i++) {
+			s = rec[i]
+			id = ""; val = ""; line = ""; st = ""
+			if (match(s, /"RecordId":"[^"]*"/)) id = substr(s, RSTART + 12, RLENGTH - 13)
+			if (match(s, /"Value":"[^"]*"/)) val = substr(s, RSTART + 9, RLENGTH - 10)
+			if (match(s, /"Line":"[^"]*"/)) line = substr(s, RSTART + 8, RLENGTH - 9)
+			if (match(s, /"Status":"[^"]*"/)) st = substr(s, RSTART + 10, RLENGTH - 11)
+			if (id != "") printf "%s\t%s\t%s\t%s\n", id, val, line, st
+		}
+	}'
 }
 
 update_record() {
@@ -212,8 +280,9 @@ main() {
 
 case "$1" in
 	run|"") main ;;
+	lookup) shift; lookup_records "$1" ;;
 	*)
-		echo "Usage: $0 [run]"
+		echo "Usage: $0 [run|lookup <rr>]" >&2
 		exit 1
 		;;
 esac

@@ -471,22 +471,49 @@ const methods = {
 	set_records: {
 		args: { records: [] },
 		call: function(request) {
-			const u = load_uci();
 			const list = (request.args ?? {}).records ?? [];
-			clear_sections(u, 'record');
+			if (type(list) != 'array')
+				return { ok: false, message: 'records 必须是数组' };
 
+			/* 先整体校验，任何一行不合法都不改动已有配置 */
+			const checked = [];
+			let idx = 0;
 			for (let r in list) {
+				idx = idx + 1;
+				if (type(r) != 'object')
+					return { ok: false, message: `第 ${idx} 条 DNS 记录格式错误` };
 				const rr = trimstr(r.rr);
 				const iface = trimstr(r.interface);
 				const rid = trimstr(r.record_id);
-				if (rr != '' && iface != '' && rid != '') {
-					const sid = u.add('vlucky', 'record');
-					u.set('vlucky', sid, 'rr', rr);
-					u.set('vlucky', sid, 'interface', iface);
-					u.set('vlucky', sid, 'suffix', trimstr(r.suffix));
-					u.set('vlucky', sid, 'record_id', rid);
-					u.set('vlucky', sid, 'enabled', r.enabled == '1' ? '1' : '0');
-				}
+				if (rr == '')
+					return { ok: false, message: `第 ${idx} 条记录缺少主机记录（RR）` };
+				if (iface == '')
+					return { ok: false, message: `第 ${idx} 条记录缺少 IPv6 来源接口` };
+				if (!valid_iface(iface))
+					return { ok: false, message: `第 ${idx} 条记录的接口名无效：${iface}` };
+				if (rid == '')
+					return { ok: false, message: `第 ${idx} 条记录缺少阿里云记录 ID（可在该行点「查询ID」自动获取，或在阿里云 DNS 控制台查看）` };
+				if (match(rr, /\s/) || match(rid, /\s/))
+					return { ok: false, message: `第 ${idx} 条记录的主机记录或记录 ID 含有空白字符` };
+				push(checked, {
+					rr: rr,
+					interface: iface,
+					suffix: trimstr(r.suffix),
+					record_id: rid,
+					enabled: r.enabled == '1' ? '1' : '0'
+				});
+			}
+
+			const u = load_uci();
+			clear_sections(u, 'record');
+
+			for (let r in checked) {
+				const sid = u.add('vlucky', 'record');
+				u.set('vlucky', sid, 'rr', r.rr);
+				u.set('vlucky', sid, 'interface', r.interface);
+				u.set('vlucky', sid, 'suffix', r.suffix);
+				u.set('vlucky', sid, 'record_id', r.record_id);
+				u.set('vlucky', sid, 'enabled', r.enabled);
 			}
 			u.commit('vlucky');
 			return read_records(u);
@@ -500,6 +527,51 @@ const methods = {
 				: `${shellquote(SYNC_SCRIPT)} run 2>&1`;
 			const res = run(cmd);
 			return { ok: true, code: res.code, output: res.output };
+		}
+	},
+
+	lookup_record_id: {
+		args: { rr: '', access_key_id: '', access_key_secret: '', domain: '' },
+		call: function(request) {
+			const a = request.args ?? {};
+			const rr = trimstr(a.rr);
+			if (rr == '')
+				return { ok: false, message: '请先填写主机记录（RR）' };
+			if (match(rr, /\s/))
+				return { ok: false, message: '主机记录（RR）不能包含空白字符' };
+
+			const g = load_uci().get_all('vlucky', 'general') ?? {};
+			const ak = trimstr(a.access_key_id) || trimstr(g.access_key_id);
+			const sk = trimstr(a.access_key_secret) || trimstr(g.access_key_secret);
+			const dom = trimstr(a.domain) || trimstr(g.domain);
+			if (ak == '' || sk == '' || dom == '')
+				return { ok: false, message: '请先填写 AccessKey ID、AccessKey Secret 和域名（Secret 已保存时留空即可）' };
+
+			const cmd = `VLUCKY_AK=${shellquote(ak)} VLUCKY_SK=${shellquote(sk)} VLUCKY_DOMAIN=${shellquote(dom)} ${shellquote(SYNC_SCRIPT)} lookup ${shellquote(rr)} 2>&1`;
+			const res = run(cmd);
+			if (res.code != 0)
+				return { ok: false, message: trim(res.output) || '查询阿里云解析记录失败' };
+
+			const records = [];
+			for (let line in split(res.output, '\n')) {
+				const t = trim(line);
+				if (t == '')
+					continue;
+				const p = split(t, '\t');
+				if (length(p) < 4 || p[0] == '')
+					continue;
+				push(records, {
+					record_id: p[0],
+					value: p[1],
+					line: p[2],
+					status: p[3]
+				});
+			}
+
+			if (length(records) == 0)
+				return { ok: false, message: `未找到 RR=${rr} 的 AAAA 解析记录，请确认域名与主机记录是否正确、记录类型是否为 AAAA` };
+
+			return { ok: true, records: records };
 		}
 	},
 

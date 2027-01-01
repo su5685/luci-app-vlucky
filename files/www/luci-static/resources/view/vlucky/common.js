@@ -17,6 +17,9 @@ const CSS = `
 .vlk-table .vlk-name { min-width: 90px; }
 .vlk-ipv6 { font-family: var(--font-mono, monospace); font-size: 11px; white-space: pre-line; word-break: break-all; opacity: .85; }
 .vlk-ipv6-none { opacity: .5; font-style: italic; }
+.vlk-ridbox { display: flex; gap: 4px; align-items: center; }
+.vlk-ridbox input { width: auto; flex: 1 1 auto; min-width: 90px; }
+.vlk-mini { padding: 2px 6px; font-size: 12px; white-space: nowrap; }
 .vlk-actions { display: flex; gap: 8px; align-items: center; margin: 12px 0; flex-wrap: wrap; }
 .vlk-output { min-height: 70px; max-height: 320px; overflow: auto; background: var(--background, #fff); color: var(--foreground, #222); border: 1px solid var(--border-color, #ccc); border-radius: 4px; padding: 8px; font-family: var(--font-mono, monospace); font-size: 12px; white-space: pre-wrap; }
 .vlk-hint { font-size: 12px; opacity: .7; margin: 6px 0 0; }

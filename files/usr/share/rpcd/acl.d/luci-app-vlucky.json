@@ -6,7 +6,7 @@
         "vlucky": [
           "get_config", "set_config",
           "get_records", "set_records",
-          "sync", "get_interfaces", "get_log",
+          "sync", "get_interfaces", "get_log", "lookup_record_id",
           "export_config", "import_config",
           "get_connlimit", "set_connlimit", "disable_connlimit",
           "get_forward", "set_forward",
@@ -19,7 +19,7 @@
         "vlucky": [
           "get_config", "set_config",
           "get_records", "set_records",
-          "sync", "get_interfaces", "get_log",
+          "sync", "get_interfaces", "get_log", "lookup_record_id",
           "export_config", "import_config",
           "get_connlimit", "set_connlimit", "disable_connlimit",
           "get_forward", "set_forward",
