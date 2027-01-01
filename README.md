@@ -61,16 +61,16 @@ make package/luci-app-vlucky/compile
 **完整安装（推荐，一次下载、一条命令）**：
 
 ```sh
-wget -O /tmp/luci-app-vlucky.apk https://github.com/su5685/luci-app-vlucky/releases/download/latest-apk/luci-app-vlucky_1.0.0-r31_all.apk
+wget -O /tmp/luci-app-vlucky.apk https://github.com/su5685/luci-app-vlucky/releases/download/latest-apk/luci-app-vlucky_1.0.0-r32_all.apk
 apk add --allow-untrusted /tmp/luci-app-vlucky.apk
 ```
 
 **按需只装某几个模块**（例如只装 DDNS 与 WOL；把需要的子包都下到 `/tmp` 再一次性安装）：
 
 ```sh
-apk add --allow-untrusted /tmp/luci-app-vlucky-base_1.0.0-r31_all.apk \
-  /tmp/luci-app-vlucky-ddns_1.0.0-r31_all.apk \
-  /tmp/luci-app-vlucky-wol_1.0.0-r31_all.apk
+apk add --allow-untrusted /tmp/luci-app-vlucky-base_1.0.0-r32_all.apk \
+  /tmp/luci-app-vlucky-ddns_1.0.0-r32_all.apk \
+  /tmp/luci-app-vlucky-wol_1.0.0-r32_all.apk
 ```
 
 菜单会根据已安装的模块自动显示对应页面（通过 `menu.d` 的 `depends.fs` 判断脚本是否存在）。若提示缺少依赖，先执行 `apk update`；若提示 `kmod-nft-connlimit` 不存在，说明该固件内核未开启对应选项或软件源不完整。
@@ -99,13 +99,24 @@ apk add --allow-untrusted /tmp/luci-app-vlucky-base_1.0.0-r31_all.apk \
 
 1. 重启 `rpcd`（加载 ucode 后端）；
 2. `enable` 并重启 `vlucky`，按保留的 `enabled/interval` 重新生成 DDNS 定时块；
-3. `enable` 并重启 `vlucky-forward`，按保留的转发规则重新拉起 socat 进程；
+3. `enable` 并重启 `vlucky-forward`，若配置过端口转发则调用 `vlucky-forward apply` 重建 `/etc/config/firewall` 中的放行规则并拉起 socat 进程；
 4. 若配置过连接数限制，自动重新执行 `vlucky-connlimit set` 生成规则；
 5. 执行 `vlucky-wol apply`，按保留的设备重新生成 WOL 定时块。
 
 装完可点一次各页面的状态/刷新确认；若升级时选择了**不保留配置**，则 `/etc/config/vlucky` 会回到默认值，需要重新填写并保存。
 
 > r23 及更早版本没有 `keep.d`，用它们做的 sysupgrade 不会备份 `/etc/config/vlucky`，升级后配置需重填；从 r24 起解决。
+
+## 卸载（apk del）时的清理行为
+
+从 r32 起，包内注册了 `pre-deinstall` / `post-deinstall` 钩子（`/usr/bin/vlucky-cleanup`），`apk del` 时会自动清掉不属于包文件清单的运行期残留，无需再手工收拾：
+
+- **DDNS / WOL 定时**：删除 `/etc/crontabs/root` 中 `# >>> vlucky ddns >>>` 与 `# >>> vlucky wol >>>` 两个标记块（块外用户自己的定时任务保留），删除 `/tmp/vlucky-ddns.log` 和旧版 `/etc/crontabs/vlucky*` 残留文件，并重启 cron；
+- **UDP 连接数限制**：删除 `/etc/nftables.d/connlimit-rule.nft`（及 `.vlucky-bak`），重启防火墙卸载内核里的规则；
+- **端口转发**：停止并 disable `vlucky-forward` 服务（socat 进程随之退出），删除 `/etc/config/firewall` 中 `vlucky_forward_tcp` / `vlucky_forward_udp` 放行规则，重启防火墙；
+- **清理后**：`post-deinstall` 重启 `rpcd`（卸载内存中的 `vlucky` ubus 对象）并清除 LuCI 菜单缓存。
+
+**保留不动的是 `/etc/config/vlucky`**（只要固件的 apk 保护策略保留它）：你的 DDNS 凭据/记录、连接数限制网段、端口转发规则、WOL 设备与定时都还在，重新安装后 `postinst` 会按这份配置自动重建定时任务、防火墙规则与 socat 进程。如果不希望卸载后还留配置，可手动 `rm -f /etc/config/vlucky`，或在卸载前到「配置备份」页导出留底。拆分安装时，各模块包只清理自己模块的残留；卸载 `luci-app-vlucky-base` 或完整单包则做全部清理。
 
 ## 模块隔离与冲突校验
 
@@ -132,12 +143,13 @@ apk add --allow-untrusted /tmp/luci-app-vlucky-base_1.0.0-r31_all.apk \
 ```text
 luci-app-vlucky/
 ├── Makefile                                   # OpenWrt 多包定义与 apk 依赖
-├── packages.json                              # 在线打包清单（单包文件、依赖、postinst）
+├── packages.json                              # 在线打包清单（文件、依赖、安装/卸载钩子）
 ├── files/
 │   ├── lib/upgrade/keep.d/vlucky                # sysupgrade 保留清单
 │   ├── etc/config/vlucky                      # UCI 默认配置（含 WOL 默认规则）
 │   ├── etc/init.d/vlucky                      # 维护 DDNS 定时块（/etc/crontabs/root）
 │   ├── etc/init.d/vlucky-forward              # procd 托管 socat
+│   ├── usr/bin/vlucky-cleanup                 # 卸载时清理 cron/fw4/nft/socat 残留
 │   ├── usr/bin/vlucky-ddns                    # AliDNS 签名与 AAAA 更新
 │   ├── usr/bin/vlucky-connlimit               # 生成 connlimit nft 规则
 │   ├── usr/bin/vlucky-forward                 # 维护 fw4 通信规则并重启 socat

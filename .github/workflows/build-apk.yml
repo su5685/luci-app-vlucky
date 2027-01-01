@@ -79,15 +79,31 @@ jobs:
               for item in info:
                   cmd += ['--info', item]
 
-              if spec.get('postinstall'):
-                  script = '/tmp/vlucky-post-' + name
+              # Mount-point hooks supported by apk-tools 3. On upgrade apk only runs
+              # pre-upgrade/post-upgrade, on fresh install pre-install/post-install,
+              # on removal pre-deinstall/post-deinstall, so keep both install names.
+              for hook_name, key in (
+                  ('pre-install', 'preinstall'),
+                  ('post-install', 'postinstall'),
+                  ('pre-upgrade', 'preupgrade'),
+                  ('post-upgrade', 'postupgrade'),
+                  ('pre-deinstall', 'predeinstall'),
+                  ('post-deinstall', 'postdeinstall'),
+              ):
+                  body = spec.get(key)
+                  # Like OpenWrt's package-pack.mk: if no dedicated upgrade hook
+                  # is given, reuse the install hook so upgrades run it as well.
+                  if not body and hook_name == 'pre-upgrade':
+                      body = spec.get('preinstall')
+                  if not body and hook_name == 'post-upgrade':
+                      body = spec.get('postinstall')
+                  if not body:
+                      continue
+                  script = '/tmp/vlucky-%s-%s' % (hook_name, name)
                   with open(script, 'w', encoding='utf-8') as f:
-                      f.write('#!/bin/sh\n' + spec['postinstall'] + '\n')
+                      f.write('#!/bin/sh\n' + body + '\n')
                   os.chmod(script, 0o755)
-                  # apk-tools 3 only runs post-install on a fresh install and
-                  # post-upgrade on an upgrade, so register the same script for both.
-                  cmd += ['--script', 'post-install:' + script]
-                  cmd += ['--script', 'post-upgrade:' + script]
+                  cmd += ['--script', '%s:%s' % (hook_name, script)]
 
               out = '/tmp/%s_%s_all.apk' % (name, version)
               cmd += ['--files', pkg, '--output', out]
@@ -113,10 +129,10 @@ jobs:
             OpenWrt 25.12+ `.apk` packages (`PKGARCH:=all`), native JS + ucode LuCI, **no `luci-compat` / no Lua**.
 
             **推荐完整安装（单包一次装齐，依赖自动从固件源解析）**：
-            `luci-app-vlucky_1.0.0-r31_all.apk`
+            `luci-app-vlucky_1.0.0-r32_all.apk`
 
             ```sh
-            apk add --allow-untrusted /tmp/luci-app-vlucky_1.0.0-r31_all.apk
+            apk add --allow-untrusted /tmp/luci-app-vlucky_1.0.0-r32_all.apk
             ```
 
             也可选择拆分包按需安装（与上面的完整单包二选一，不要同时装）：
