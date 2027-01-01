@@ -82,8 +82,17 @@ function valid_mac(v) {
 	return match(trimstr(v), /^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$/) != null;
 }
 
+/* ip link/addr 会把带父设备的接口显示为 lan4@eth0，真实接口名只是 @ 之前的部分 */
+function normalize_iface(v) {
+	let s = trimstr(v);
+	const p = split(s, '@');
+	if (length(p) > 1)
+		s = p[0];
+	return s;
+}
+
 function valid_iface(v) {
-	return match(trimstr(v), /^[A-Za-z0-9_.:-]+$/) != null;
+	return match(normalize_iface(v), /^[A-Za-z0-9_.:-]+$/) != null;
 }
 
 function read_config(u) {
@@ -103,7 +112,7 @@ function read_records(u) {
 	u.foreach('vlucky', 'record', (s) => {
 		push(records, {
 			rr: s.rr ?? '',
-			interface: s.interface ?? '',
+			interface: normalize_iface(s.interface ?? ''),
 			suffix: s.suffix ?? '',
 			record_id: s.record_id ?? '',
 			enabled: s.enabled ?? '0'
@@ -133,7 +142,7 @@ function parse_ipv6_addrs(out) {
 	for (let line in split(out, '\n')) {
 		const im = match(line, /^\d+:\s+([^:]+):/);
 		if (im)
-			cur = im[1];
+			cur = normalize_iface(im[1]);
 		if (cur == '')
 			continue;
 
@@ -222,7 +231,7 @@ function read_wol(u) {
 			enabled: s.enabled ?? '0',
 			name: s.name ?? '',
 			mac: s.mac ?? '',
-			interface: s.interface ?? 'br-lan',
+			interface: normalize_iface(s.interface ?? '') || 'br-lan',
 			cron: s.cron ?? ''
 		});
 	});
@@ -331,7 +340,7 @@ function normalize_backup(b) {
 		if (type(r) != 'object')
 			return { err: `第 ${idx} 条 DNS 记录格式错误` };
 		const rr = trimstr(r.rr);
-		const iface = trimstr(r.interface);
+		const iface = normalize_iface(r.interface);
 		const rid = trimstr(r.record_id);
 		if (rr == '' || iface == '' || rid == '')
 			return { err: `第 ${idx} 条 DNS 记录缺少主机记录（RR）、接口或记录 ID` };
@@ -403,7 +412,7 @@ function normalize_backup(b) {
 		if (type(d) != 'object')
 			return { err: `第 ${idx} 台唤醒设备格式错误` };
 		const mac = trimstr(d.mac);
-		const iface = trimstr(d.interface) || 'br-lan';
+		const iface = normalize_iface(d.interface) || 'br-lan';
 		const cron = trimstr(d.cron);
 		const name = trimstr(d.name);
 		if (mac == '' && name == '' && cron == '' && trimstr(d.interface) == '')
@@ -483,7 +492,7 @@ const methods = {
 				if (type(r) != 'object')
 					return { ok: false, message: `第 ${idx} 条 DNS 记录格式错误` };
 				const rr = trimstr(r.rr);
-				const iface = trimstr(r.interface);
+				const iface = normalize_iface(r.interface);
 				const rid = trimstr(r.record_id);
 				if (rr == '')
 					return { ok: false, message: `第 ${idx} 条记录缺少主机记录（RR）` };
@@ -723,10 +732,13 @@ const methods = {
 
 			for (let line in split(links, '\n')) {
 				const m = match(line, /^\d+:\s+([^:]+):/);
-				if (m && m[1] != 'lo' && !(m[1] in seen)) {
-					seen[m[1]] = true;
-					push(list, { name: m[1], ipv6: (m[1] in addrmap) ? addrmap[m[1]] : [] });
-				}
+				if (!m)
+					continue;
+				const name = normalize_iface(m[1]);
+				if (name == '' || name == 'lo' || (name in seen))
+					continue;
+				seen[name] = true;
+				push(list, { name: name, ipv6: (name in addrmap) ? addrmap[name] : [] });
 			}
 
 			return { ok: true, interfaces: list };
@@ -820,7 +832,7 @@ const methods = {
 
 			for (let d in list) {
 				const mac = trimstr(d.mac);
-				const iface = trimstr(d.interface);
+				const iface = normalize_iface(d.interface);
 				const cron = trimstr(d.cron);
 				const name = trimstr(d.name);
 
@@ -865,7 +877,7 @@ const methods = {
 		call: function(request) {
 			const a = request.args ?? {};
 			const mac = trimstr(a.mac);
-			let iface = trimstr(a.interface);
+			let iface = normalize_iface(a.interface);
 			if (!valid_mac(mac))
 				return { ok: false, output: 'MAC 地址无效：' + mac };
 			if (iface == '')

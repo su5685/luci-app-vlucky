@@ -47,7 +47,8 @@ normalize_suffix() {
 }
 
 get_ipv6() {
-	local iface="$1"
+	# ip link/addr 可能把接口显示为 lan4@eth0，真实接口名是 @ 之前部分
+	local iface="${1%%@*}"
 	local suffix="$2"
 	if [ -n "$suffix" ]; then
 		local norm_suffix=$(normalize_suffix "$suffix")
@@ -273,6 +274,7 @@ main() {
 
 		rr=$(uci -q get "vlucky.$s.rr")
 		iface=$(uci -q get "vlucky.$s.interface")
+		iface="${iface%%@*}"
 		suffix=$(uci -q get "vlucky.$s.suffix")
 		record_id=$(uci -q get "vlucky.$s.record_id")
 
