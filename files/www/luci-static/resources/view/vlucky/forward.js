@@ -5,6 +5,7 @@
 
 const callGet = rpc.declare({ object: 'vlucky', method: 'get_forward' });
 const callSet = rpc.declare({ object: 'vlucky', method: 'set_forward', params: ['rules'], reject: true });
+const callClear = rpc.declare({ object: 'vlucky', method: 'clear_forward', reject: true });
 
 return view.extend({
 	load() {
@@ -145,6 +146,21 @@ return view.extend({
 			}).catch((e) => vlk.message(vlk.rpcError(e)));
 		}
 
+		function clearAll() {
+			if (!window.confirm('将清空已保存的所有端口转发规则，并停止 socat 进程、删除 firewall4 放行规则。\n\n此操作不可撤销，确定继续？'))
+				return;
+
+			callClear().then((res) => {
+				if (typeof res === 'number') {
+					vlk.message(vlk.rpcStatus(res));
+					return callGet().then(apply);
+				}
+				const msg = (res && res.message) || '';
+				vlk.message((res && res.ok ? '已清空旧转发。\n' : '清空失败。' + (msg ? '' : '（后端无输出，请查看 logread -e rpcd）') + '\n') + msg);
+				return callGet().then(apply);
+			}).catch((e) => vlk.message(vlk.rpcError(e)));
+		}
+
 		root.appendChild(vlk.section('当前状态', [
 			status,
 			E('p', { 'class': 'vlk-hint' }, '通过 socat 将路由器 IPv6 端口转发到内网 IPv4 主机。保存时自动增减 firewall4 入站放行规则。')
@@ -162,7 +178,8 @@ return view.extend({
 			empty,
 			E('div', { 'class': 'vlk-actions' }, [
 				vlk.button('新增转发', '', () => addRow()),
-				vlk.button('保存并生效', 'cbi-button-action', save)
+				vlk.button('保存并生效', 'cbi-button-action', save),
+				vlk.button('清空旧转发', 'cbi-button-negative', clearAll)
 			]),
 			out
 		]));

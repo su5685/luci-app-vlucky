@@ -883,6 +883,19 @@ const methods = {
 		}
 	},
 
+	clear_forward: {
+		call: function() {
+			const u = load_uci();
+			clear_sections(u, 'forward');
+			u.commit('vlucky');
+			const res = run(`${shellquote(FORWARD_SCRIPT)} clear 2>&1`);
+			const out = read_forward(load_uci());
+			out.ok = res.code == 0;
+			out.message = trim(res.output);
+			return out;
+		}
+	},
+
 	get_wol: {
 		call: function() {
 			return read_wol(load_uci());

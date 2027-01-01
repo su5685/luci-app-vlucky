@@ -96,10 +96,51 @@ apply() {
 	fi
 }
 
+# 清理残留的端口转发 socat 进程（仅匹配本插件使用的 IPv6 监听写法）
+kill_forward_socat() {
+	local p pid cmd
+	for p in /proc/[0-9]*; do
+		[ -r "$p/cmdline" ] || continue
+		pid="${p#/proc/}"
+		cmd=$(tr '\0' ' ' < "$p/cmdline" 2>/dev/null) || continue
+		case "$cmd" in
+			*socat*TCP6-LISTEN:*|*socat*UDP6-RECVFROM:*)
+				kill "$pid" 2>/dev/null ;;
+		esac
+	done
+}
+
+# 清空全部转发运行态：停止 socat、清理 firewall4 放行规则与历史 nft 文件
+clear_all() {
+	mkdir -p /etc/nftables.d
+	cp -f "$FW_CFG" "$FW_BAK"
+	rm -f "$OLD_NFT"
+	/etc/init.d/vlucky-forward stop >/dev/null 2>&1
+	kill_forward_socat
+
+	clean_rules
+	uci -q commit firewall
+
+	if CHECK_OUT=$(fw4 check 2>&1); then
+		/etc/init.d/firewall restart >/dev/null 2>&1
+		rm -f "$FW_BAK"
+		echo "old forward rules cleared (socat stopped, firewall rules removed)"
+		return 0
+	else
+		cp -f "$FW_BAK" "$FW_CFG"
+		rm -f "$FW_BAK"
+		/etc/init.d/firewall restart >/dev/null 2>&1
+		echo "fw4 check failed, rolled back"
+		echo "$CHECK_OUT" | head -n 20
+		return 1
+	fi
+}
+
 case "$1" in
 	apply|"") apply ;;
+	clear) clear_all ;;
 	*)
-		echo "Usage: $0 [apply]"
+		echo "Usage: $0 [apply|clear]"
 		exit 1
 		;;
 esac
