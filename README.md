@@ -10,7 +10,7 @@
 
 | 模块 | 菜单 | 对应原脚本/命令 | 主要功能 |
 | --- | --- | --- | --- |
-| Aliyun IPv6 DDNS | 阿里云 IPv6 DDNS | `aliyun_ipv6_ddns.sh` | 阿里云 AAAA 记录更新；按接口取全球 IPv6、支持固定后缀；按分钟间隔定时更新 + 立即同步；下拉选择接口并显示实时 IPv6 |
+| Aliyun IPv6 DDNS | 阿里云 IPv6 DDNS | `aliyun_ipv6_ddns.sh` | 阿里云 AAAA 记录更新；按接口取全球 IPv6、支持固定后缀；按分钟间隔定时更新 + 立即同步；下拉选择接口（选项内显示接口当前 IPv6） |
 | UDP Connlimit | UDP 连接数限制 | `connlimit-rule.nft` | fw4/nftables 每源 IP UDP 并发连接数限制；可增删 IPv4 网段、设置上限，点「保存并生效」先清旧规则再重新生成，点「关闭并生效」删除规则并重启防火墙 |
 | Port Forward | 端口转发 | `socat TCP6-LISTEN:5555,... TCP4:192.168.10.225:3389` | IPv6 端口转发到内网 IPv4；TCP/UDP、可增删规则；procd 托管 socat 进程；自动增减 fw4 入站放行端口 |
 | Wake on LAN | 网络唤醒 | `50 8 * * * /usr/bin/etherwake -D -i br-lan B0:41:6F:0E:91:7B` | etherwake 网络唤醒；可增删设备、每台独立定时开关与 cron、单台/全部立即唤醒；默认预置上述 08:50 规则 |
@@ -61,16 +61,16 @@ make package/luci-app-vlucky/compile
 **完整安装（推荐，一次下载、一条命令）**：
 
 ```sh
-wget -O /tmp/luci-app-vlucky.apk https://github.com/su5685/luci-app-vlucky/releases/download/latest-apk/luci-app-vlucky_1.0.0-r28_all.apk
+wget -O /tmp/luci-app-vlucky.apk https://github.com/su5685/luci-app-vlucky/releases/download/latest-apk/luci-app-vlucky_1.0.0-r29_all.apk
 apk add --allow-untrusted /tmp/luci-app-vlucky.apk
 ```
 
 **按需只装某几个模块**（例如只装 DDNS 与 WOL；把需要的子包都下到 `/tmp` 再一次性安装）：
 
 ```sh
-apk add --allow-untrusted /tmp/luci-app-vlucky-base_1.0.0-r27_all.apk \
-  /tmp/luci-app-vlucky-ddns_1.0.0-r27_all.apk \
-  /tmp/luci-app-vlucky-wol_1.0.0-r27_all.apk
+apk add --allow-untrusted /tmp/luci-app-vlucky-base_1.0.0-r29_all.apk \
+  /tmp/luci-app-vlucky-ddns_1.0.0-r29_all.apk \
+  /tmp/luci-app-vlucky-wol_1.0.0-r29_all.apk
 ```
 
 菜单会根据已安装的模块自动显示对应页面（通过 `menu.d` 的 `depends.fs` 判断脚本是否存在）。若提示缺少依赖，先执行 `apk update`；若提示 `kmod-nft-connlimit` 不存在，说明该固件内核未开启对应选项或软件源不完整。
@@ -93,7 +93,7 @@ apk add --allow-untrusted /tmp/luci-app-vlucky-base_1.0.0-r27_all.apk \
 
 `/etc/config/firewall` 中的 `vlucky_forward_tcp` / `vlucky_forward_udp` 放行规则由 firewall4 自身的 conffile 机制保留。`/tmp/vlucky-ddns.log` 位于内存盘，重启即清空，属正常。
 
-**重新安装 r24 后无需手动重新保存**：`postinst` 会自动
+**重新安装后无需手动重新保存**：`postinst` 会自动
 
 1. 重启 `rpcd`（加载 ucode 后端）；
 2. `enable` 并重启 `vlucky`，按保留的 `enabled/interval` 重新生成 DDNS 定时块；

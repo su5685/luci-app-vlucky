@@ -75,7 +75,7 @@ return view.extend({
 		const table = E('table', { 'class': 'vlk-table' }, [
 			E('thead', {}, [E('tr', {}, [
 				E('th', {}, '启用'), E('th', {}, '主机记录（RR）'),
-				E('th', {}, 'IPv6 来源接口'), E('th', {}, '接口当前 IPv6'),
+				E('th', {}, 'IPv6 来源接口'),
 				E('th', {}, '后缀'), E('th', {}, '阿里云记录 ID'), E('th', {}, '')
 			])]),
 			tbody
@@ -83,27 +83,6 @@ return view.extend({
 
 		function updateEmpty() {
 			empty.style.display = tbody.rows.length ? 'none' : '';
-		}
-
-		function findIface(name) {
-			for (let info of ifaces)
-				if (info.name === name)
-					return info;
-			return null;
-		}
-
-		function updateIpv6(tr) {
-			const name = tr.querySelector('[name="interface"]').value;
-			const cell = tr.querySelector('.vlk-ipv6');
-			const info = findIface(name);
-			const addrs = (info && info.ipv6) ? info.ipv6 : [];
-			if (addrs.length) {
-				cell.textContent = addrs.join('\n');
-				cell.className = 'vlk-ipv6';
-			} else {
-				cell.textContent = '无 IPv6';
-				cell.className = 'vlk-ipv6 vlk-ipv6-none';
-			}
 		}
 
 		function fillIfaceSelect(sel, selected) {
@@ -143,7 +122,6 @@ return view.extend({
 				const tr = tbody.rows[i];
 				const sel = tr.querySelector('[name="interface"]');
 				fillIfaceSelect(sel, sel.value);
-				updateIpv6(tr);
 			}
 			updateNoIpv6();
 		}
@@ -169,11 +147,7 @@ return view.extend({
 			const ifaceSel = E('select', { 'class': 'vlk-iface' });
 			ifaceSel.name = 'interface';
 			fillIfaceSelect(ifaceSel, r.interface || '');
-			ifaceSel.onchange = () => updateIpv6(tr);
 			cell(ifaceSel);
-
-			cell(E('span', { 'class': 'vlk-ipv6' }));
-			updateIpv6(tr);
 
 			const suffix = vlk.input(r.suffix || '', 'vlk-suffix');
 			suffix.name = 'suffix';
