@@ -12,11 +12,6 @@
     "action": {
       "type": "view",
       "path": "vlucky/ddns"
-    },
-    "depends": {
-      "fs": {
-        "/usr/bin/vlucky-ddns": "executable"
-      }
     }
   },
   "admin/system/vlucky/connlimit": {
@@ -25,11 +20,6 @@
     "action": {
       "type": "view",
       "path": "vlucky/connlimit"
-    },
-    "depends": {
-      "fs": {
-        "/usr/bin/vlucky-connlimit": "executable"
-      }
     }
   },
   "admin/system/vlucky/forward": {
@@ -38,11 +28,6 @@
     "action": {
       "type": "view",
       "path": "vlucky/forward"
-    },
-    "depends": {
-      "fs": {
-        "/usr/bin/vlucky-forward": "executable"
-      }
     }
   },
   "admin/system/vlucky/wol": {
@@ -51,11 +36,6 @@
     "action": {
       "type": "view",
       "path": "vlucky/wol"
-    },
-    "depends": {
-      "fs": {
-        "/usr/bin/vlucky-wol": "executable"
-      }
     }
   },
   "admin/system/vlucky/backup": {

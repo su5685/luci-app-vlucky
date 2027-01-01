@@ -2,7 +2,7 @@
 // Registered as ubus object "vlucky", no Lua / luci-compat required.
 'use strict';
 
-import { popen, readfile, access } from 'fs';
+import { popen, readfile, writefile, unlink, access } from 'fs';
 import { cursor } from 'uci';
 
 const SCHEDULE_SCRIPT  = '/etc/init.d/vlucky';
@@ -131,13 +131,15 @@ function read_connlimit(u) {
 		ok: true,
 		limit: c.limit ?? '80',
 		subnets: subs,
-		active: access(NFTRULE_FILE) != null
+		active: !!access(NFTRULE_FILE)
 	};
 }
 
 function parse_ipv6_addrs(out) {
-	/* 兼容 ip -o 单行与常规多行输出：逐行跟踪接口名，提取 scope global 地址 */
+	/* 兼容 ip -o 单行与常规多行输出：逐行跟踪接口名，提取 scope global 地址；
+	 * 跳过 deprecated / tentative 地址，2000::/3 公网地址（GUA）排在 ULA 等之前 */
 	const map = {};
+	const other = {};
 	let cur = '';
 	for (let line in split(out, '\n')) {
 		const im = match(line, /^\d+:\s+([^:]+):/);
@@ -152,13 +154,28 @@ function parse_ipv6_addrs(out) {
 			n = n + 1;
 			if (n == 1)
 				continue;
+			if (match(part, /deprecated|tentative/) != null)
+				continue;
 			const am = match(part, /^([0-9A-Fa-f:]+)\/\d+\s+scope global/);
-			if (am) {
+			if (!am)
+				continue;
+			const addr = am[1];
+			if (match(addr, /^[23]/) != null) {
 				if (!(cur in map))
 					map[cur] = [];
-				push(map[cur], am[1]);
+				push(map[cur], addr);
+			} else {
+				if (!(cur in other))
+					other[cur] = [];
+				push(other[cur], addr);
 			}
 		}
+	}
+	for (let name in other) {
+		if (!(name in map))
+			map[name] = [];
+		for (let a in other[name])
+			push(map[name], a);
 	}
 	return map;
 }
@@ -173,10 +190,19 @@ function global_ipv6() {
 }
 
 function socat_count() {
+	const res = run('pidof socat 2>/dev/null');
+	if (res.code == 0 || res.code == 1) {
+		let n = 0;
+		for (let p in split(trim(res.output), ' '))
+			if (p != '')
+				n = n + 1;
+		return n;
+	}
+	/* 无 pidof 的极简固件退回 ps，按精确进程名匹配 */
 	const out = run('ps -w 2>/dev/null').output;
 	let n = 0;
 	for (let line in split(out, '\n'))
-		if (match(line, /socat/) != null)
+		if (match(line, /(^|[\/\s])socat(\s|$)/) != null)
 			n = n + 1;
 	return n;
 }
@@ -531,17 +557,18 @@ const methods = {
 
 	sync: {
 		call: function() {
-			const cmd = access('/bin/timeout') != null
+			const cmd = !!access('/bin/timeout')
 				? `timeout 120 ${shellquote(SYNC_SCRIPT)} run 2>&1`
 				: `${shellquote(SYNC_SCRIPT)} run 2>&1`;
 			const res = run(cmd);
-			return { ok: true, code: res.code, output: res.output };
+			return { ok: res.code == 0, code: res.code, output: res.output };
 		}
 	},
 
 	lookup_record_id: {
 		args: { rr: '', access_key_id: '', access_key_secret: '', domain: '' },
 		call: function(request) {
+			let tmp = '';
 			try {
 				const a = request.args ?? {};
 				const rr = trimstr(a.rr);
@@ -556,9 +583,23 @@ const methods = {
 				const dom = trimstr(a.domain) || trimstr(g.domain);
 				if (ak == '' || sk == '' || dom == '')
 					return { ok: false, message: '请先填写 AccessKey ID、AccessKey Secret 和域名（Secret 已保存时留空即可）' };
+				if (match(ak, /\s/) != null || match(sk, /\s/) != null || match(dom, /\s/) != null)
+					return { ok: false, message: 'AccessKey ID、AccessKey Secret 和域名不能包含空白字符或换行' };
 
-				const cmd = `VLUCKY_AK=${shellquote(ak)} VLUCKY_SK=${shellquote(sk)} VLUCKY_DOMAIN=${shellquote(dom)} ${shellquote(SYNC_SCRIPT)} lookup ${shellquote(rr)} 2>&1`;
+				/* 凭据写入 0600 临时文件，由脚本通过 VLUCKY_ENV_FILE 读取，避免出现在进程命令行中 */
+				let uuid = trim(run('cat /proc/sys/kernel/random/uuid 2>/dev/null').output);
+				if (match(uuid, /^[0-9A-Fa-f-]+$/) == null || uuid == '')
+					uuid = 'cred';
+				tmp = `/tmp/vlucky-lookup-${uuid}.env`;
+				run(`umask 077; : > ${shellquote(tmp)}`);
+				if (!access(tmp))
+					return { ok: false, message: '无法创建临时凭据文件（/tmp 不可写）' };
+				writefile(tmp, `${ak}\n${sk}\n${dom}\n`);
+
+				const cmd = `VLUCKY_ENV_FILE=${shellquote(tmp)} ${shellquote(SYNC_SCRIPT)} lookup ${shellquote(rr)} 2>&1`;
 				const res = run(cmd);
+				unlink(tmp);
+				tmp = '';
 				if (res.code != 0) {
 					const out = trim(res.output);
 					return { ok: false, message: out != '' ? out : '查询阿里云解析记录失败（脚本退出码 ' + res.code + '）' };
@@ -591,8 +632,11 @@ const methods = {
 
 				return { ok: true, records: records };
 			} catch (e) {
+				if (tmp != '') {
+					try { unlink(tmp); } catch (e2) {}
+				}
 				let em = '';
-				try { em = '' + e; } catch (e2) { em = '未知异常'; }
+				try { em = '' + e; } catch (e3) { em = '未知异常'; }
 				return { ok: false, message: '查询记录 ID 内部错误：' + em };
 			}
 		}
@@ -786,30 +830,52 @@ const methods = {
 	set_forward: {
 		args: { rules: [] },
 		call: function(request) {
-			const u = load_uci();
 			const list = (request.args ?? {}).rules ?? [];
-			clear_sections(u, 'forward');
+			if (type(list) != 'array')
+				return { ok: false, message: 'rules 必须是数组' };
 
+			/* 先整体校验，任何一条不合法都不改动已有规则 */
+			const checked = [];
 			const seen = {};
+			let idx = 0;
 			for (let r in list) {
+				idx = idx + 1;
+				if (type(r) != 'object')
+					return { ok: false, message: `第 ${idx} 条端口转发规则格式错误` };
 				const lp = trimstr(r.listen_port);
 				const ip = trimstr(r.target_ip);
 				const tp = trimstr(r.target_port);
-				const pr = r.proto == 'udp' ? 'udp' : 'tcp';
-				if (!valid_port(lp) || !valid_ipv4(ip) || !valid_port(tp))
-					continue;
+				const pr = str(r.proto) == 'udp' ? 'udp' : 'tcp';
+				if (!valid_port(lp))
+					return { ok: false, message: `第 ${idx} 条转发的 IPv6 监听端口无效：${lp}` };
+				if (!valid_ipv4(ip))
+					return { ok: false, message: `第 ${idx} 条转发的目标 IPv4 无效：${ip}` };
+				if (!valid_port(tp))
+					return { ok: false, message: `第 ${idx} 条转发的目标端口无效：${tp}` };
 
 				const key = pr + ':' + lp;
 				if (key in seen)
-					continue;
+					return { ok: false, message: `第 ${idx} 条转发的监听端口与前面重复：${lp}（${pr}）` };
 				seen[key] = true;
 
+				push(checked, {
+					enabled: r.enabled == '1' ? '1' : '0',
+					listen_port: lp,
+					target_ip: ip,
+					target_port: tp,
+					proto: pr
+				});
+			}
+
+			const u = load_uci();
+			clear_sections(u, 'forward');
+			for (let r in checked) {
 				const sid = u.add('vlucky', 'forward');
-				u.set('vlucky', sid, 'enabled', r.enabled == '1' ? '1' : '0');
-				u.set('vlucky', sid, 'listen_port', lp);
-				u.set('vlucky', sid, 'target_ip', ip);
-				u.set('vlucky', sid, 'target_port', tp);
-				u.set('vlucky', sid, 'proto', pr);
+				u.set('vlucky', sid, 'enabled', r.enabled);
+				u.set('vlucky', sid, 'listen_port', r.listen_port);
+				u.set('vlucky', sid, 'target_ip', r.target_ip);
+				u.set('vlucky', sid, 'target_port', r.target_port);
+				u.set('vlucky', sid, 'proto', r.proto);
 			}
 			u.commit('vlucky');
 			const res = run(`${shellquote(FORWARD_SCRIPT)} apply 2>&1`);
@@ -832,11 +898,12 @@ const methods = {
 
 			for (let d in list) {
 				const mac = trimstr(d.mac);
-				const iface = normalize_iface(d.interface);
+				const raw_iface = trimstr(d.interface);
+				const iface = normalize_iface(raw_iface) || 'br-lan';
 				const cron = trimstr(d.cron);
 				const name = trimstr(d.name);
 
-				if (mac == '' && iface == '' && cron == '' && name == '')
+				if (mac == '' && raw_iface == '' && cron == '' && name == '')
 					continue;
 				if (!valid_mac(mac))
 					return { ok: false, message: 'MAC 地址无效：' + mac };
@@ -885,7 +952,7 @@ const methods = {
 			if (!valid_iface(iface))
 				return { ok: false, output: '接口名无效：' + iface };
 
-			const cmd = access('/bin/timeout') != null
+			const cmd = !!access('/bin/timeout')
 				? `timeout 15 ${shellquote(WOL_SCRIPT)} wake ${shellquote(mac)} ${shellquote(iface)} 2>&1`
 				: `${shellquote(WOL_SCRIPT)} wake ${shellquote(mac)} ${shellquote(iface)} 2>&1`;
 			const res = run(cmd);

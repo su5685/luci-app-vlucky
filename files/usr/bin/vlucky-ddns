@@ -4,16 +4,26 @@
 
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 
-# 允许调用方（ucode 查询记录 ID 时）用环境变量临时覆盖 UCI 中的凭据
-ACCESS_KEY_ID="${VLUCKY_AK:-$(uci -q get vlucky.general.access_key_id 2>/dev/null)}"
-ACCESS_KEY_SECRET="${VLUCKY_SK:-$(uci -q get vlucky.general.access_key_secret 2>/dev/null)}"
-DOMAIN="${VLUCKY_DOMAIN:-$(uci -q get vlucky.general.domain 2>/dev/null)}"
+ACCESS_KEY_ID=$(uci -q get vlucky.general.access_key_id 2>/dev/null)
+ACCESS_KEY_SECRET=$(uci -q get vlucky.general.access_key_secret 2>/dev/null)
+DOMAIN=$(uci -q get vlucky.general.domain 2>/dev/null)
+
+# 查询记录 ID 时由 ucode 以 0600 临时文件传入凭据（每行一个：AK / SK / 域名），
+# 避免密钥出现在进程命令行中
+if [ -n "$VLUCKY_ENV_FILE" ] && [ -r "$VLUCKY_ENV_FILE" ]; then
+	{
+		IFS= read -r _v && ACCESS_KEY_ID="$_v"
+		IFS= read -r _v && ACCESS_KEY_SECRET="$_v"
+		IFS= read -r _v && DOMAIN="$_v"
+	} < "$VLUCKY_ENV_FILE"
+	unset _v
+fi
 
 LOG_FILE=/tmp/vlucky-ddns.log
 
 log() {
 	local line="[$(date '+%Y-%m-%d %H:%M:%S')] $1"
-	echo "$line"
+	echo "$line" >&2
 	logger -t "ipv6-ddns" "$1"
 	echo "$line" >> "$LOG_FILE"
 }
@@ -46,17 +56,40 @@ normalize_suffix() {
 	esac
 }
 
+# 选择接口上最适合做 DDNS 的全局 IPv6：排除 deprecated / tentative，
+# 优先 2000::/3 公网地址（GUA，2/3 开头），没有时再退回 ULA 等其它全局地址
+pick_ipv6_addr() {
+	ip -6 addr show dev "$1" 2>/dev/null | awk '
+		$1 == "inet6" {
+			if ($0 !~ /scope global/) next
+			if ($0 ~ /deprecated|tentative/) next
+			addr = $2
+			sub(/\/.*/, "", addr)
+			if (addr ~ /^[23]/) { if (gua == "") gua = addr }
+			else if (other == "") other = addr
+		}
+		END { print (gua != "" ? gua : other) }
+	'
+}
+
 get_ipv6() {
 	# ip link/addr 可能把接口显示为 lan4@eth0，真实接口名是 @ 之前部分
 	local iface="${1%%@*}"
 	local suffix="$2"
+	local addr prefix norm_suffix
+
+	addr=$(pick_ipv6_addr "$iface")
+	if [ -z "$addr" ]; then
+		echo ""
+		return
+	fi
+
 	if [ -n "$suffix" ]; then
-		local norm_suffix=$(normalize_suffix "$suffix")
-		local prefix
-		prefix=$(ip -6 addr show dev "$iface" 2>/dev/null | awk '/inet6 2/ && !/fe80/ {print $2}' | cut -d/ -f1 | cut -d: -f1-4 | head -1)
-		[ -z "$prefix" ] && echo "" || echo "${prefix}:${norm_suffix}"
+		norm_suffix=$(normalize_suffix "$suffix")
+		prefix=$(echo "$addr" | cut -d: -f1-4)
+		echo "${prefix}:${norm_suffix}"
 	else
-		ip -6 addr list scope global dev "$iface" 2>/dev/null | awk '/inet6/{print $2}' | cut -d/ -f1 | head -1
+		echo "$addr"
 	fi
 }
 
@@ -72,45 +105,56 @@ api_error() {
 	return 1
 }
 
-# 按 RR 查询记录列表，找到指定 RecordId 对应的当前值
+# 按 RecordId 查询记录当前值（DescribeDomainRecordInfo），并校验该记录确实属于当前域名与 RR
 query_current_value() {
 	local rr="$1"
 	local record_id="$2"
 	local timestamp=$(date -u '+%Y-%m-%dT%H:%M:%SZ')
 	local nonce=$(cat /proc/sys/kernel/random/uuid 2>/dev/null || echo "$timestamp")
 	local qs="AccessKeyId=$(urlencode "$ACCESS_KEY_ID")"
-	qs="${qs}&Action=$(urlencode "DescribeDomainRecords")"
-	qs="${qs}&DomainName=$(urlencode "$DOMAIN")"
+	qs="${qs}&Action=$(urlencode "DescribeDomainRecordInfo")"
 	qs="${qs}&Format=$(urlencode "JSON")"
-	qs="${qs}&RRKeyWord=$(urlencode "$rr")"
-	qs="${qs}&SearchMode=$(urlencode "EXACT")"
+	qs="${qs}&RecordId=$(urlencode "$record_id")"
 	qs="${qs}&SignatureMethod=$(urlencode "HMAC-SHA1")"
 	qs="${qs}&SignatureNonce=$(urlencode "$nonce")"
 	qs="${qs}&SignatureVersion=$(urlencode "1.0")"
 	qs="${qs}&Timestamp=$(urlencode "$timestamp")"
-	qs="${qs}&Type=$(urlencode "AAAA")"
 	qs="${qs}&Version=$(urlencode "2015-01-09")"
 	local string_to_sign="GET&%2F&$(urlencode "$qs")"
 	local sig=$(sign "$string_to_sign" "${ACCESS_KEY_SECRET}&")
 	local url="https://alidns.aliyuncs.com/?${qs}&Signature=$(urlencode "$sig")"
-	local response=$(curl -s --connect-timeout 10 "$url")
 
+	local response curl_rc
+	response=$(curl -s --connect-timeout 10 --max-time 15 "$url")
+	curl_rc=$?
+
+	if [ "$curl_rc" -ne 0 ] || [ -z "$response" ]; then
+		log "[${rr}/${record_id}] ERROR: query record failed (curl exit ${curl_rc}, empty or failed response)"
+		echo ""
+		return
+	fi
 	if api_error "$response" "${rr}/${record_id}"; then
 		echo ""
 		return
 	fi
 
-	local total=$(echo "$response" | grep -o '"RecordId"' | wc -l)
-	local i=1
-	while [ $i -le $total ]; do
-		local rid=$(echo "$response" | grep -o "\"RecordId\":\"[^\"]*" | sed 's/"RecordId":"//' | sed -n "${i}p")
-		if [ "$rid" = "$record_id" ]; then
-			echo "$response" | grep -o "\"Value\":\"[^\"]*" | sed 's/"Value":"//' | sed -n "${i}p"
+	local name value expected nl el
+	name=$(printf '%s' "$response" | grep -o '"Name":"[^"]*' | head -1 | sed 's/^"Name":"//')
+	value=$(printf '%s' "$response" | grep -o '"Value":"[^"]*' | head -1 | sed 's/^"Value":"//')
+
+	expected="$DOMAIN"
+	[ "$rr" != "@" ] && expected="${rr}.${DOMAIN}"
+	if [ -n "$name" ]; then
+		nl=$(printf '%s' "$name" | tr 'A-Z' 'a-z')
+		el=$(printf '%s' "$expected" | tr 'A-Z' 'a-z')
+		if [ "$nl" != "$el" ]; then
+			log "[${rr}/${record_id}] ERROR: RecordId belongs to ${name}, expected ${expected}"
+			echo ""
 			return
 		fi
-		i=$((i + 1))
-	done
-	echo ""
+	fi
+
+	echo "$value"
 }
 
 api_request_error() {
@@ -207,7 +251,21 @@ update_record() {
 	qs="${qs}&Version=$(urlencode "2015-01-09")"
 	local string_to_sign="GET&%2F&$(urlencode "$qs")"
 	local sig=$(sign "$string_to_sign" "${ACCESS_KEY_SECRET}&")
-	curl -s --connect-timeout 10 "https://alidns.aliyuncs.com/?${qs}&Signature=$(urlencode "$sig")"
+	local url="https://alidns.aliyuncs.com/?${qs}&Signature=$(urlencode "$sig")"
+
+	local response curl_rc
+	response=$(curl -s --connect-timeout 10 --max-time 15 "$url")
+	curl_rc=$?
+	if [ "$curl_rc" -ne 0 ] && [ -z "$response" ]; then
+		log "[${rr}/${record_id}] ERROR: update request failed (curl exit ${curl_rc})"
+		echo ""
+		return
+	fi
+	if api_error "$response" "update ${rr}/${record_id}"; then
+		echo ""
+		return
+	fi
+	echo "$response"
 }
 
 process_one() {
@@ -228,7 +286,7 @@ process_one() {
 	local current_value=$(query_current_value "$rr" "$record_id")
 
 	if [ -z "$current_value" ]; then
-		log "[${rr}/${iface}] ERROR: RecordId $record_id not found under RR $rr"
+		log "[${rr}/${iface}] ERROR: failed to query current value for RecordId $record_id (see log above)"
 		return 1
 	fi
 

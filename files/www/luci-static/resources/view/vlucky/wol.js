@@ -4,8 +4,8 @@
 'require view.vlucky.common as vlk';
 
 const callGet = rpc.declare({ object: 'vlucky', method: 'get_wol' });
-const callSet = rpc.declare({ object: 'vlucky', method: 'set_wol', params: ['devices'] });
-const callWake = rpc.declare({ object: 'vlucky', method: 'wake', params: ['mac', 'interface'] });
+const callSet = rpc.declare({ object: 'vlucky', method: 'set_wol', params: ['devices'], reject: true });
+const callWake = rpc.declare({ object: 'vlucky', method: 'wake', params: ['mac', 'interface'], reject: true });
 
 return view.extend({
 	load() {
@@ -32,6 +32,10 @@ return view.extend({
 			}
 			vlk.message('正在通过 ' + iface + ' 唤醒 ' + mac + ' ...');
 			callWake(mac, iface).then((res) => {
+				if (typeof res === 'number') {
+					vlk.message(vlk.rpcStatus(res));
+					return;
+				}
 				vlk.message((res && res.ok ? '唤醒包已发送。\n' : '唤醒失败。\n') + ((res && res.output) || ''));
 			}).catch((e) => vlk.message(vlk.rpcError(e)));
 		}
@@ -77,6 +81,10 @@ return view.extend({
 		}
 
 		function apply(res) {
+			if (typeof res === 'number') {
+				crontab.textContent = vlk.rpcStatus(res);
+				return;
+			}
 			if (!res || !res.ok)
 				return;
 			while (tbody.firstChild)
@@ -93,10 +101,11 @@ return view.extend({
 				const tr = tbody.rows[i];
 				const name = tr.querySelector('[name="name"]').value.trim();
 				const mac = tr.querySelector('[name="mac"]').value.trim();
-				const iface = tr.querySelector('[name="interface"]').value.trim();
+				const rawIface = tr.querySelector('[name="interface"]').value.trim();
+				const iface = rawIface || 'br-lan';
 				const cron = tr.querySelector('[name="cron"]').value.trim();
 				const en = tr.querySelector('[name="enabled"]').value;
-				if (!name && !mac && !iface && !cron)
+				if (!name && !mac && !cron)
 					continue;
 
 				if (!/^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$/.test(mac)) {
@@ -121,6 +130,10 @@ return view.extend({
 			}
 
 			callSet(devices).then((res) => {
+				if (typeof res === 'number') {
+					vlk.message(vlk.rpcStatus(res));
+					return;
+				}
 				vlk.message((res && res.ok ? '已保存并生效。\n' : '保存失败。\n') + ((res && res.message) || ''));
 				apply(res);
 			}).catch((e) => vlk.message(vlk.rpcError(e)));
@@ -139,7 +152,15 @@ return view.extend({
 						return;
 					}
 					return callWake(mac, iface).then((res) => {
-						log += mac + '：' + (res && res.ok ? '已发送' : '失败') + '\n' + ((res && res.output) || '') + '\n';
+						if (typeof res === 'number') {
+							log += mac + '：' + vlk.rpcStatus(res) + '\n';
+						} else {
+							log += mac + '：' + (res && res.ok ? '已发送' : '失败') + '\n' + ((res && res.output) || '') + '\n';
+						}
+						vlk.message(log);
+					}).catch((e) => {
+						// 单台失败不影响后续设备继续唤醒
+						log += mac + '：' + vlk.rpcError(e) + '\n';
 						vlk.message(log);
 					});
 				});
@@ -147,7 +168,7 @@ return view.extend({
 			chain.then(() => {
 				if (!log)
 					vlk.message('没有可唤醒的设备。');
-			});
+			}).catch((e) => vlk.message(vlk.rpcError(e)));
 		}
 
 		root.appendChild(vlk.section('当前生效的定时唤醒', [

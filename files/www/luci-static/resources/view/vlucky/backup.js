@@ -3,8 +3,8 @@
 'require rpc';
 'require view.vlucky.common as vlk';
 
-const callExport = rpc.declare({ object: 'vlucky', method: 'export_config' });
-const callImport = rpc.declare({ object: 'vlucky', method: 'import_config', params: ['data'] });
+const callExport = rpc.declare({ object: 'vlucky', method: 'export_config', reject: true });
+const callImport = rpc.declare({ object: 'vlucky', method: 'import_config', params: ['data'], reject: true });
 
 function pad(n) {
 	return n < 10 ? '0' + n : '' + n;
@@ -46,8 +46,12 @@ return view.extend({
 		function generate() {
 			setOut('正在读取配置...');
 			callExport().then((res) => {
+				if (typeof res === 'number') {
+					setOut(vlk.rpcStatus(res));
+					return;
+				}
 				if (!res || !res.ok || !res.backup) {
-					setOut('生成备份失败。');
+					setOut('生成备份失败。' + ((res && res.message) ? '\n' + res.message : ''));
 					return;
 				}
 				const b = res.backup;
@@ -120,6 +124,10 @@ return view.extend({
 
 			setOut('正在导入并应用...');
 			callImport(text).then((res) => {
+				if (typeof res === 'number') {
+					setOut(vlk.rpcStatus(res));
+					return;
+				}
 				const ok = res && res.ok;
 				setOut((ok ? '导入成功。\n' : '导入未完全成功。\n') + ((res && res.message) || ''));
 				if (ok)

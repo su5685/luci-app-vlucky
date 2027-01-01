@@ -7,13 +7,14 @@
 const callGetConfig = rpc.declare({ object: 'vlucky', method: 'get_config' });
 const callSetConfig = rpc.declare({
 	object: 'vlucky', method: 'set_config',
-	params: ['enabled', 'interval', 'access_key_id', 'access_key_secret', 'clear_secret', 'domain']
+	params: ['enabled', 'interval', 'access_key_id', 'access_key_secret', 'clear_secret', 'domain'],
+	reject: true
 });
 const callGetRecords = rpc.declare({ object: 'vlucky', method: 'get_records' });
-const callSetRecords = rpc.declare({ object: 'vlucky', method: 'set_records', params: ['records'] });
-const callSync = rpc.declare({ object: 'vlucky', method: 'sync' });
+const callSetRecords = rpc.declare({ object: 'vlucky', method: 'set_records', params: ['records'], reject: true });
+const callSync = rpc.declare({ object: 'vlucky', method: 'sync', reject: true });
 const callInterfaces = rpc.declare({ object: 'vlucky', method: 'get_interfaces' });
-const callGetLog = rpc.declare({ object: 'vlucky', method: 'get_log' });
+const callGetLog = rpc.declare({ object: 'vlucky', method: 'get_log', reject: true });
 const callLookupRecord = rpc.declare({
 	object: 'vlucky', method: 'lookup_record_id',
 	params: ['rr', 'access_key_id', 'access_key_secret', 'domain'],
@@ -44,6 +45,10 @@ return view.extend({
 				E('label', {}, '更新间隔（分钟）'), interval,
 				vlk.button('查看运行日志', '', () => {
 					callGetLog().then((res) => {
+						if (typeof res === 'number') {
+							out.textContent = vlk.rpcStatus(res);
+							return;
+						}
 						out.textContent = (res && res.log)
 							? res.log
 							: '暂无日志：定时任务尚未执行，可点「立即同步」或等待下一次定时触发后再查看。';
@@ -207,13 +212,13 @@ return view.extend({
 				return;
 			}
 			vlk.message('正在查询 RR=' + rr + ' 的 AAAA 解析记录...');
-			callLookupRecord(rr, ak.value.trim(), sk.value, domain.value.trim()).then((res) => {
-			if (typeof res === 'number') {
-				vlk.message(vlk.rpcStatus(res));
-				return;
-			}
-			if (!res || !res.ok) {
-				let msg = (res && res.message) ? res.message : '';
+			callLookupRecord(rr, ak.value.trim(), sk.value.trim(), domain.value.trim()).then((res) => {
+				if (typeof res === 'number') {
+					vlk.message(vlk.rpcStatus(res));
+					return;
+				}
+				if (!res || !res.ok) {
+					let msg = (res && res.message) ? res.message : '';
 					if (!msg) {
 						try {
 							msg = '查询记录 ID 失败（RPC 返回异常：' + JSON.stringify(res) + '）';
@@ -280,24 +285,38 @@ return view.extend({
 				vlk.message('保存失败：' + err);
 				return Promise.resolve(false);
 			}
+			if (clearSk.checked && sk.value.trim() !== '') {
+				vlk.message('保存失败：请勿同时填写新的 AccessKey Secret 并勾选「清除已保存的 AccessKey Secret」，二选一。');
+				return Promise.resolve(false);
+			}
 			return callSetConfig(
 				enabled.checked ? '1' : '0',
 				interval.value,
 				ak.value.trim(),
-				sk.value,
+				sk.value.trim(),
 				clearSk.checked ? '1' : '0',
 				domain.value.trim()
 			).then((res) => {
-				if (!res || !res.ok) {
-					vlk.message(vlk.rpcStatus(res) || '配置保存失败');
+				if (typeof res === 'number') {
+					vlk.message(vlk.rpcStatus(res));
 					return false;
 				}
+				if (!res || !res.ok) {
+					vlk.message((res && res.message) || '配置保存失败');
+					return false;
+				}
+				const hasSecret = !!res.has_secret;
 				return callSetRecords(rows).then((r2) => {
+					if (typeof r2 === 'number') {
+						vlk.message(vlk.rpcStatus(r2));
+						return false;
+					}
 					if (!r2 || !r2.ok) {
-						vlk.message(vlk.rpcStatus(r2) || (r2 && r2.message) || '记录保存失败');
+						vlk.message((r2 && r2.message) || '记录保存失败');
 						return false;
 					}
 					sk.value = '';
+					sk.placeholder = hasSecret ? '已保存（留空保持原值）' : '请输入 AccessKey Secret';
 					clearSk.checked = false;
 					vlk.message('已保存并生效。');
 					return true;
@@ -328,8 +347,13 @@ return view.extend({
 					save().then((ok) => {
 						if (ok === false) return;
 						return callSync().then((res) => {
-							vlk.message((res && res.ok ? '[退出码 ' + res.code + ']\n' : '同步失败\n') + ((res && res.output) || ''));
-						});
+							if (typeof res === 'number') {
+								vlk.message(vlk.rpcStatus(res));
+								return;
+							}
+							const code = (res && res.code != null) ? res.code : '?';
+							vlk.message((res && res.ok ? '同步成功（退出码 ' + code + '）\n' : '同步失败（退出码 ' + code + '）\n') + ((res && res.output) || ''));
+						}).catch((e) => vlk.message(vlk.rpcError(e)));
 					}).catch((e) => vlk.message(vlk.rpcError(e)));
 				})
 			]),

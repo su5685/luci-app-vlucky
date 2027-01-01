@@ -78,26 +78,42 @@ apply() {
 }
 
 valid_subnet() {
-	local s="$1" ip prefix
+	local s="$1" ip prefix o count=0
 	case "$s" in
 		*[!0-9./]*) return 1 ;;
-		*.*.*.*/*) ;;
+	esac
+	case "$s" in
+		*/*) ;;
 		*) return 1 ;;
 	esac
 	ip="${s%/*}"
 	prefix="${s##*/}"
+	case "$ip" in
+		''|*[!0-9.]*) return 1 ;;
+	esac
+	case "$prefix" in
+		''|*[!0-9]*) return 1 ;;
+	esac
 	[ "$prefix" -le 32 ] 2>/dev/null || return 1
-	local o
+	# IPv4 必须正好 4 段且每段 0~255
 	for o in $(echo "$ip" | tr '.' ' '); do
+		case "$o" in
+			''|*[!0-9]*) return 1 ;;
+		esac
 		[ "$o" -le 255 ] 2>/dev/null || return 1
+		count=$((count + 1))
 	done
+	[ "$count" -eq 4 ] || return 1
 	return 0
 }
 
-# set <limit> <cidr[,cidr...]> : 先删除旧网段与旧规则，再写入并应用新规则
+# set <limit> <cidr[,cidr...]> : 校验并去重网段，写入配置后应用；fw4 check 失败时回滚 UCI
+CFG=/etc/config/vlucky
+CFG_BAK=/tmp/vlucky-connlimit-uci.bak
+
 set_config() {
 	local lim="$1" csv="$2"
-	local s count=0
+	local s seen=" " uniq="" count=0
 
 	case "$lim" in
 		''|*[!0-9]*) echo "连接数上限无效：$lim"; return 1 ;;
@@ -109,14 +125,22 @@ set_config() {
 
 	for s in $(echo "$csv" | tr ',' ' '); do
 		valid_subnet "$s" || { echo "网段格式错误：$s"; return 1; }
+		case "$seen" in
+			*" $s "*) continue ;;
+		esac
+		seen="$seen$s "
+		uniq="${uniq:+$uniq,}$s"
 		count=$((count + 1))
 	done
+	[ "$count" -gt 0 ] || { echo "请先填写至少一个受限网段（IPv4 CIDR）"; return 1; }
+
+	[ -f "$CFG" ] && cp -f "$CFG" "$CFG_BAK" 2>/dev/null
 
 	uci -q get vlucky.connlimit >/dev/null 2>&1 || uci -q set vlucky.connlimit=connlimit
 	uci -q delete vlucky.connlimit.subnet
 	uci -q set vlucky.connlimit.enabled=1
 	uci -q set vlucky.connlimit.limit="$lim"
-	for s in $(echo "$csv" | tr ',' ' '); do
+	for s in $(echo "$uniq" | tr ',' ' '); do
 		uci -q add_list vlucky.connlimit.subnet="$s"
 	done
 	uci -q commit vlucky
@@ -124,11 +148,23 @@ set_config() {
 	enabled=1
 	limit="$lim"
 	subnets=$(uci -q get vlucky.connlimit.subnet)
-	apply
+	if apply; then
+		rm -f "$CFG_BAK"
+		return 0
+	fi
+	# 规则回滚后同步恢复 UCI，避免页面显示与实际生效规则不一致
+	if [ -f "$CFG_BAK" ]; then
+		cp -f "$CFG_BAK" "$CFG"
+		rm -f "$CFG_BAK"
+		echo "已回滚 /etc/config/vlucky 至修改前状态"
+	fi
+	return 1
 }
 
-# disable : 删除限制配置与规则文件，并重启防火墙
+# disable : 删除限制配置与规则文件并重启防火墙；失败时回滚 UCI
 disable_config() {
+	[ -f "$CFG" ] && cp -f "$CFG" "$CFG_BAK" 2>/dev/null
+
 	uci -q get vlucky.connlimit >/dev/null 2>&1 || uci -q set vlucky.connlimit=connlimit
 	uci -q set vlucky.connlimit.enabled=0
 	uci -q delete vlucky.connlimit.subnet
@@ -136,7 +172,16 @@ disable_config() {
 
 	enabled=0
 	subnets=''
-	apply
+	if apply; then
+		rm -f "$CFG_BAK"
+		return 0
+	fi
+	if [ -f "$CFG_BAK" ]; then
+		cp -f "$CFG_BAK" "$CFG"
+		rm -f "$CFG_BAK"
+		echo "已回滚 /etc/config/vlucky 至修改前状态"
+	fi
+	return 1
 }
 
 case "$1" in

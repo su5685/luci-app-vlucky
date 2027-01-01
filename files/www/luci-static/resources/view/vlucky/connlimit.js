@@ -6,19 +6,19 @@
 const callGet = rpc.declare({ object: 'vlucky', method: 'get_connlimit' });
 const callSet = rpc.declare({
 	object: 'vlucky', method: 'set_connlimit',
-	params: ['limit', 'subnets']
+	params: ['limit', 'subnets'],
+	reject: true
 });
-const callDisable = rpc.declare({ object: 'vlucky', method: 'disable_connlimit' });
+const callDisable = rpc.declare({ object: 'vlucky', method: 'disable_connlimit', reject: true });
 
-function rpcError(res) {
-	if (typeof res === 'number') {
-		const labels = {
-			2: '参数无效', 3: '后端方法不存在（请重启 rpcd）',
-			5: '后端无返回数据', 6: '权限不足', 9: '后端执行异常（请查看 logread -e rpcd）'
-		};
-		return '应用失败：RPC 状态码 ' + res + '（' + (labels[res] || '未知错误') + '）';
-	}
-	return null;
+function validCidr(s) {
+	const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\/(\d{1,2})$/.exec(s);
+	if (!m)
+		return false;
+	for (let i = 1; i <= 4; i++)
+		if (+m[i] > 255)
+			return false;
+	return +m[5] <= 32;
 }
 
 return view.extend({
@@ -68,6 +68,10 @@ return view.extend({
 		}
 
 		function apply(res) {
+			if (typeof res === 'number') {
+				status.textContent = vlk.rpcStatus(res);
+				return;
+			}
 			if (!res || !res.ok)
 				return;
 			limit.value = res.limit || '80';
@@ -82,11 +86,20 @@ return view.extend({
 		}
 
 		function save() {
-			const subnets = readRows();
-			const invalid = subnets.filter((s) => !/^(\d{1,3}\.){3}\d{1,3}\/\d{1,2}$/.test(s));
+			const rows = readRows();
+			const invalid = rows.filter((s) => !validCidr(s));
 			if (invalid.length) {
 				vlk.message('网段格式错误：' + invalid.join(', '));
 				return;
+			}
+			// 相同网段自动去重
+			const seen = {};
+			const subnets = [];
+			for (let s of rows) {
+				if (seen[s])
+					continue;
+				seen[s] = true;
+				subnets.push(s);
 			}
 			const n = parseInt(limit.value, 10);
 			if (!n || n < 1 || n > 100000) {
@@ -99,26 +112,24 @@ return view.extend({
 			}
 
 			callSet(String(n), subnets.join(',')).then((res) => {
-				const err = rpcError(res);
-				if (err) {
-					vlk.message(err);
+				if (typeof res === 'number') {
+					vlk.message(vlk.rpcStatus(res));
 					return callGet().then(apply);
 				}
-				const msg = (res && res.message) || (res && res.ok ? '' : '无错误输出，退出码 ' + (res && res.code));
-				vlk.message((res && res.ok ? '已生效。\n' : '应用失败。\n') + msg);
+				const msg = (res && res.message) || '';
+				vlk.message((res && res.ok ? '已生效。\n' : '应用失败。' + (msg ? '' : '（后端无输出，请查看 logread -e rpcd）') + '\n') + msg);
 				return callGet().then(apply);
 			}).catch((e) => vlk.message(vlk.rpcError(e)));
 		}
 
 		function disable() {
 			callDisable().then((res) => {
-				const err = rpcError(res);
-				if (err) {
-					vlk.message(err);
+				if (typeof res === 'number') {
+					vlk.message(vlk.rpcStatus(res));
 					return callGet().then(apply);
 				}
-				const msg = (res && res.message) || (res && res.ok ? '' : '无错误输出，退出码 ' + (res && res.code));
-				vlk.message((res && res.ok ? '已关闭限制并重启防火墙。\n' : '关闭失败。\n') + msg);
+				const msg = (res && res.message) || '';
+				vlk.message((res && res.ok ? '已关闭限制并重启防火墙。\n' : '关闭失败。' + (msg ? '' : '（后端无输出，请查看 logread -e rpcd）') + '\n') + msg);
 				return callGet().then(apply);
 			}).catch((e) => vlk.message(vlk.rpcError(e)));
 		}
