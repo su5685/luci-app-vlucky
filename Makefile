@@ -2,7 +2,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-vlucky
 PKG_VERSION:=1.0.0
-PKG_RELEASE:=37
+PKG_RELEASE:=38
 PKG_MAINTAINER:=Vlucky
 
 include $(INCLUDE_DIR)/package.mk
@@ -35,7 +35,7 @@ endef
 
 define Package/luci-app-vlucky/prerm
 #!/bin/sh
-/usr/bin/vlucky-cleanup all >/dev/null 2>&1
+/usr/bin/vlucky-cleanup >/dev/null 2>&1
 exit 0
 endef
 

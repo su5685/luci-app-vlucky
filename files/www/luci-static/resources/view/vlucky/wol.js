@@ -3,7 +3,7 @@
 'require rpc';
 'require view.vlucky.common as vlk';
 
-const callGet = rpc.declare({ object: 'vlucky', method: 'get_wol' });
+const callGet = rpc.declare({ object: 'vlucky', method: 'get_wol', reject: true });
 const callSet = rpc.declare({ object: 'vlucky', method: 'set_wol', params: ['devices'], reject: true });
 const callWake = rpc.declare({ object: 'vlucky', method: 'wake', params: ['mac', 'interface'], reject: true });
 
@@ -32,10 +32,6 @@ return view.extend({
 			}
 			vlk.message('正在通过 ' + iface + ' 唤醒 ' + mac + ' ...');
 			callWake(mac, iface).then((res) => {
-				if (typeof res === 'number') {
-					vlk.message(vlk.rpcStatus(res));
-					return;
-				}
 				vlk.message((res && res.ok ? '唤醒包已发送。\n' : '唤醒失败。\n') + ((res && res.output) || ''));
 			}).catch((e) => vlk.message(vlk.rpcError(e)));
 		}
@@ -81,10 +77,6 @@ return view.extend({
 		}
 
 		function apply(res) {
-			if (typeof res === 'number') {
-				crontab.textContent = vlk.rpcStatus(res);
-				return;
-			}
 			if (!res || !res.ok)
 				return;
 			while (tbody.firstChild)
@@ -130,10 +122,6 @@ return view.extend({
 			}
 
 			callSet(devices).then((res) => {
-				if (typeof res === 'number') {
-					vlk.message(vlk.rpcStatus(res));
-					return;
-				}
 				vlk.message((res && res.ok ? '已保存并生效。\n' : '保存失败。\n') + ((res && res.message) || ''));
 				apply(res);
 			}).catch((e) => vlk.message(vlk.rpcError(e)));
@@ -152,11 +140,7 @@ return view.extend({
 						return;
 					}
 					return callWake(mac, iface).then((res) => {
-						if (typeof res === 'number') {
-							log += mac + '：' + vlk.rpcStatus(res) + '\n';
-						} else {
-							log += mac + '：' + (res && res.ok ? '已发送' : '失败') + '\n' + ((res && res.output) || '') + '\n';
-						}
+						log += mac + '：' + (res && res.ok ? '已发送' : '失败') + '\n' + ((res && res.output) || '') + '\n';
 						vlk.message(log);
 					}).catch((e) => {
 						// 单台失败不影响后续设备继续唤醒

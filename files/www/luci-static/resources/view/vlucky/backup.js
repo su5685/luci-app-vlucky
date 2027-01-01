@@ -46,25 +46,11 @@ return view.extend({
 		function generate() {
 			setOut('正在读取配置...');
 			callExport().then((res) => {
-				if (typeof res === 'number') {
-					setOut(vlk.rpcStatus(res));
-					return;
-				}
 				if (!res || !res.ok || !res.backup) {
 					setOut('生成备份失败。' + ((res && res.message) ? '\n' + res.message : ''));
 					return;
 				}
-				const b = res.backup;
-				const doc = {
-					format: b.format || 'vlucky-backup',
-					version: b.version || 1,
-					exported_at: new Date().toString(),
-					general: b.general || {},
-					records: b.records || [],
-					connlimit: b.connlimit || { limit: '80', subnets: [] },
-					forward: b.forward || [],
-					wol: b.wol || []
-				};
+				const doc = Object.assign({ exported_at: new Date().toString() }, res.backup);
 				currentJson = JSON.stringify(doc, null, 2);
 				exportBox.value = currentJson;
 				setOut('备份已生成：DNS 记录 ' + doc.records.length + ' 条，端口转发 ' + doc.forward.length +
@@ -124,10 +110,6 @@ return view.extend({
 
 			setOut('正在导入并应用...');
 			callImport(text).then((res) => {
-				if (typeof res === 'number') {
-					setOut(vlk.rpcStatus(res));
-					return;
-				}
 				const ok = res && res.ok;
 				setOut((ok ? '导入成功。\n' : '导入未完全成功。\n') + ((res && res.message) || ''));
 				if (ok)

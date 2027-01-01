@@ -1,25 +1,11 @@
 #!/bin/sh
-# Vlucky uninstall cleanup: remove runtime state that is NOT part of the package
-# file list (cron marker blocks, fw4 rules, nft connlimit file, running socat
-# instances), while keeping /etc/config/vlucky so a reinstall restores settings.
-# Usage: vlucky-cleanup [all|ddns|connlimit|forward|wol]
+# Vlucky pre-deinstall cleanup: remove runtime state that is not part of the
+# package file list (cron marker blocks, fw4 rules, nft connlimit file, running
+# socat), while keeping /etc/config/vlucky so a reinstall restores settings.
 
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 
 CRON_ROOT=/etc/crontabs/root
-NFT_RULE=/etc/nftables.d/connlimit-rule.nft
-NFT_BAK=/etc/nftables.d/connlimit-rule.nft.vlucky-bak
-LOG=/tmp/vlucky-ddns.log
-
-MODULE="${1:-all}"
-case "$MODULE" in
-	all|ddns|connlimit|forward|wol) ;;
-	*) MODULE=all ;;
-esac
-
-want() {
-	[ "$MODULE" = "all" ] || [ "$MODULE" = "$1" ]
-}
 
 strip_block() {
 	local begin="$1" end="$2"
@@ -33,69 +19,23 @@ strip_block() {
 	' "$CRON_ROOT" > "${CRON_ROOT}.vlucky-tmp" && mv -f "${CRON_ROOT}.vlucky-tmp" "$CRON_ROOT"
 }
 
-reload_cron() {
-	[ -x /etc/init.d/cron ] && /etc/init.d/cron restart >/dev/null 2>&1
-}
+# DDNS / WOL cron blocks and log
+strip_block "# >>> vlucky ddns >>>" "# <<< vlucky ddns <<<"
+strip_block "# >>> vlucky wol >>>" "# <<< vlucky wol <<<"
+rm -f /tmp/vlucky-ddns.log
+[ -x /etc/init.d/vlucky ] && /etc/init.d/vlucky disable >/dev/null 2>&1
+[ -x /etc/init.d/cron ] && /etc/init.d/cron restart >/dev/null 2>&1
 
-reload_fw() {
-	if [ -x /etc/init.d/firewall ]; then
-		/etc/init.d/firewall restart >/dev/null 2>&1
-	elif command -v fw4 >/dev/null 2>&1; then
-		fw4 reload >/dev/null 2>&1
-	fi
-}
+# UDP connlimit nft include
+rm -f /etc/nftables.d/connlimit-rule.nft
 
-clean_forward_firewall() {
-	local sid name
-
-	command -v uci >/dev/null 2>&1 || return 0
-	# 本插件生成/维护的端口转发放行规则
-	for sid in $(uci -q show firewall 2>/dev/null | awk -F'[.=]' '$1=="firewall" && $2 ~ /^vlucky_forward_/ {print $2}' | sort -u); do
-		uci -q delete "firewall.$sid"
-	done
-	# 历史上手工添加过的同名规则
-	for sid in $(uci -q show firewall 2>/dev/null | awk -F'[.=]' '$1=="firewall" && $3=="name" {print $2}' | sort -u); do
-		name=$(uci -q get "firewall.$sid.name")
-		case "$name" in
-			'Vlucky Forward IPv6 TCP'|'Vlucky Forward IPv6 UDP')
-				uci -q delete "firewall.$sid" ;;
-		esac
-	done
-	uci -q commit firewall
-}
-
-# ---- DDNS ----
-if want ddns; then
-	strip_block "# >>> vlucky ddns >>>" "# <<< vlucky ddns <<<"
-	rm -f /etc/crontabs/vlucky "$LOG"
-	[ -x /etc/init.d/vlucky ] && /etc/init.d/vlucky disable >/dev/null 2>&1
-fi
-
-# ---- Wake on LAN ----
-if want wol; then
-	strip_block "# >>> vlucky wol >>>" "# <<< vlucky wol <<<"
-	rm -f /etc/crontabs/vlucky-wol
-fi
-
-# ---- UDP Connlimit ----
-if want connlimit; then
-	rm -f "$NFT_RULE" "$NFT_BAK"
-fi
-
-# ---- Port Forward (socat + fw4 rules) ----
-if want forward; then
-	[ -x /etc/init.d/vlucky-forward ] && /etc/init.d/vlucky-forward stop >/dev/null 2>&1
-	[ -x /etc/init.d/vlucky-forward ] && /etc/init.d/vlucky-forward disable >/dev/null 2>&1
-	rm -f /etc/nftables.d/vlucky-forward.nft
-	clean_forward_firewall
-fi
-
-# 每类守护进程只重启一次
-if want ddns || want wol; then
-	reload_cron
-fi
-if want connlimit || want forward; then
-	reload_fw
-fi
+# Port forward: stop socat service and remove fw4 accept rules
+[ -x /etc/init.d/vlucky-forward ] && /etc/init.d/vlucky-forward stop >/dev/null 2>&1
+[ -x /etc/init.d/vlucky-forward ] && /etc/init.d/vlucky-forward disable >/dev/null 2>&1
+for sid in $(uci -q show firewall 2>/dev/null | awk -F'[.=]' '$1=="firewall" && $2 ~ /^vlucky_forward_/ {print $2}' | sort -u); do
+	uci -q delete "firewall.$sid"
+done
+uci -q commit firewall
+[ -x /etc/init.d/firewall ] && /etc/init.d/firewall restart >/dev/null 2>&1
 
 exit 0

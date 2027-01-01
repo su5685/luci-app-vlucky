@@ -7,30 +7,19 @@ export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 
 FW_CFG=/etc/config/firewall
 FW_BAK=/tmp/vlucky-firewall.bak
-OLD_NFT=/etc/nftables.d/vlucky-forward.nft
 
 clean_rules() {
-	local sid name
+	local sid
 	for sid in $(uci -q show firewall | awk -F'[.=]' '$1=="firewall" && $2 ~ /^vlucky_forward_/ {print $2}' | sort -u); do
 		uci -q delete "firewall.$sid"
-	done
-	# 一并清理用户此前手工添加的同名规则，避免升级后出现重复条目
-	for sid in $(uci -q show firewall | awk -F'[.=]' '$1=="firewall" && $3=="name" {print $2}' | sort -u); do
-		name=$(uci -q get "firewall.$sid.name")
-		case "$name" in
-			'Vlucky Forward IPv6 TCP'|'Vlucky Forward IPv6 UDP')
-				uci -q delete "firewall.$sid" ;;
-		esac
 	done
 }
 
 gen_rules() {
-	local sections section enabled port proto
+	local section enabled port proto
 	local tcp_ports="" udp_ports=""
 
-	sections=$(uci -q show vlucky | awk -F'[.=]' '$1=="vlucky" && $3=="forward" {print $2}' | sort -u)
-
-	for section in $sections; do
+	for section in $(uci -q show vlucky | awk -F'[.=]' '$1=="vlucky" && $3=="forward" {print $2}' | sort -u); do
 		enabled=$(uci -q get "vlucky.$section.enabled")
 		[ "$enabled" = "1" ] || continue
 		port=$(uci -q get "vlucky.$section.listen_port")
@@ -70,30 +59,33 @@ gen_rules() {
 	fi
 }
 
-apply() {
-	mkdir -p /etc/nftables.d
-	cp -f "$FW_CFG" "$FW_BAK"
-	rm -f "$OLD_NFT"
+# Commit firewall UCI and validate with fw4; restore backup on failure.
+commit_firewall() {
+	uci -q commit firewall
+	if CHECK_OUT=$(fw4 check 2>&1); then
+		rm -f "$FW_BAK"
+		return 0
+	fi
+	cp -f "$FW_BAK" "$FW_CFG"
+	rm -f "$FW_BAK"
+	echo "fw4 check failed, rolled back"
+	echo "$CHECK_OUT" | head -n 20
+	return 1
+}
 
+apply() {
+	cp -f "$FW_CFG" "$FW_BAK"
 	clean_rules
 	gen_rules
-	uci -q commit firewall
-
-	if CHECK_OUT=$(fw4 check 2>&1); then
+	if commit_firewall; then
 		/etc/init.d/firewall restart >/dev/null 2>&1
 		/etc/init.d/vlucky-forward restart >/dev/null 2>&1
-		rm -f "$FW_BAK"
 		echo "forward rules applied (UCI firewall traffic rules)"
 		return 0
-	else
-		cp -f "$FW_BAK" "$FW_CFG"
-		rm -f "$FW_BAK"
-		/etc/init.d/firewall restart >/dev/null 2>&1
-		/etc/init.d/vlucky-forward restart >/dev/null 2>&1
-		echo "fw4 check failed, rolled back"
-		echo "$CHECK_OUT" | head -n 20
-		return 1
 	fi
+	/etc/init.d/firewall restart >/dev/null 2>&1
+	/etc/init.d/vlucky-forward restart >/dev/null 2>&1
+	return 1
 }
 
 # 清理残留的端口转发 socat 进程（仅匹配本插件使用的 IPv6 监听写法）
@@ -110,30 +102,19 @@ kill_forward_socat() {
 	done
 }
 
-# 清空全部转发运行态：停止 socat、清理 firewall4 放行规则与历史 nft 文件
+# 清空全部转发运行态：停止 socat、清理 firewall4 放行规则
 clear_all() {
-	mkdir -p /etc/nftables.d
 	cp -f "$FW_CFG" "$FW_BAK"
-	rm -f "$OLD_NFT"
 	/etc/init.d/vlucky-forward stop >/dev/null 2>&1
 	kill_forward_socat
-
 	clean_rules
-	uci -q commit firewall
-
-	if CHECK_OUT=$(fw4 check 2>&1); then
+	if commit_firewall; then
 		/etc/init.d/firewall restart >/dev/null 2>&1
-		rm -f "$FW_BAK"
-		echo "old forward rules cleared (socat stopped, firewall rules removed)"
+		echo "forward rules cleared (socat stopped, firewall rules removed)"
 		return 0
-	else
-		cp -f "$FW_BAK" "$FW_CFG"
-		rm -f "$FW_BAK"
-		/etc/init.d/firewall restart >/dev/null 2>&1
-		echo "fw4 check failed, rolled back"
-		echo "$CHECK_OUT" | head -n 20
-		return 1
 	fi
+	/etc/init.d/firewall restart >/dev/null 2>&1
+	return 1
 }
 
 case "$1" in

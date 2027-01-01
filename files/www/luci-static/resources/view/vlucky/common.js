@@ -80,22 +80,11 @@ return baseclass.extend({
 			el.textContent = text;
 	},
 
-	/* 把 rpc 返回的 ubus 状态码（未开启 reject 时数字会被当作结果）转成可读提示 */
-	rpcStatus(code) {
-		if (typeof code !== 'number')
-			return '';
-		if (code === 3)
-			return '后端接口尚未加载（ubus code 3 / 方法未找到）：请在 SSH 执行 /etc/init.d/rpcd restart 后刷新页面重试。';
-		if (code === 6)
-			return '权限不足（ubus code 6 / 访问被拒绝）：请确认使用管理员账号登录并刷新页面重试。';
-		return '后端调用失败（ubus code ' + code + '）：请刷新页面，或 SSH 执行 /etc/init.d/rpcd restart 后重试。';
-	},
-
-	/* 把 rejected 的 rpc 异常转成可读提示（对象未加载/方法未找到时给出修复命令） */
+	/* 把 rejected 的 rpc 异常转成可读提示 */
 	rpcError(e) {
 		const msg = (e && e.message) ? e.message : String(e);
 		if (/ubus code 3\b/.test(msg) || /方法未找到|Method not found|对象未找到|Object not found/i.test(msg))
-			return '后端接口尚未加载（rpcd 运行的是旧版脚本）：请在 SSH 执行 /etc/init.d/rpcd restart 后刷新页面重试。\n原始错误：' + msg;
+			return '后端接口尚未加载：请在 SSH 执行 /etc/init.d/rpcd restart 后刷新页面重试。\n原始错误：' + msg;
 		if (/ubus code 6\b/.test(msg) || /Permission denied|访问被拒绝/i.test(msg))
 			return '权限不足：请确认使用管理员账号登录并刷新页面重试。\n原始错误：' + msg;
 		return '请求错误：' + msg;

@@ -123,14 +123,11 @@ function read_records(u) {
 
 function read_connlimit(u) {
 	const c = u.get_all('vlucky', 'connlimit') ?? {};
-	let subs = c.subnet ?? [];
-	if (type(subs) == 'string')
-		subs = [subs];
 
 	return {
 		ok: true,
 		limit: c.limit ?? '80',
-		subnets: subs,
+		subnets: c.subnet ?? [],
 		active: !!access(NFTRULE_FILE)
 	};
 }
@@ -190,21 +187,8 @@ function global_ipv6() {
 }
 
 function socat_count() {
-	const res = run('pidof socat 2>/dev/null');
-	if (res.code == 0 || res.code == 1) {
-		let n = 0;
-		for (let p in split(trim(res.output), ' '))
-			if (p != '')
-				n = n + 1;
-		return n;
-	}
-	/* 无 pidof 的极简固件退回 ps，按精确进程名匹配 */
-	const out = run('ps -w 2>/dev/null').output;
-	let n = 0;
-	for (let line in split(out, '\n'))
-		if (match(line, /(^|[\/\s])socat(\s|$)/) != null)
-			n = n + 1;
-	return n;
+	const out = trim(run('pidof socat 2>/dev/null').output);
+	return out == '' ? 0 : length(split(out, ' '));
 }
 
 function read_forward(u) {
@@ -290,9 +274,6 @@ function read_backup(u) {
 	}));
 
 	const c = u.get_all('vlucky', 'connlimit') ?? {};
-	let subs = c.subnet ?? [];
-	if (type(subs) == 'string')
-		subs = [subs];
 
 	u.foreach('vlucky', 'forward', (s) => push(forward, {
 		enabled: s.enabled ?? '0',
@@ -306,7 +287,7 @@ function read_backup(u) {
 		enabled: s.enabled ?? '0',
 		name: s.name ?? '',
 		mac: s.mac ?? '',
-		interface: s.interface ?? 'br-lan',
+		interface: normalize_iface(s.interface ?? '') || 'br-lan',
 		cron: s.cron ?? ''
 	}));
 
@@ -323,7 +304,7 @@ function read_backup(u) {
 		records: records,
 		connlimit: {
 			limit: c.limit ?? '80',
-			subnets: subs
+			subnets: c.subnet ?? []
 		},
 		forward: forward,
 		wol: wol
@@ -587,7 +568,10 @@ const methods = {
 					return { ok: false, message: 'AccessKey ID、AccessKey Secret 和域名不能包含空白字符或换行' };
 
 				/* 凭据写入 0600 临时文件，由脚本通过 VLUCKY_ENV_FILE 读取，避免出现在进程命令行中 */
-				let uuid = trim(run('cat /proc/sys/kernel/random/uuid 2>/dev/null').output);
+				let uuid = '';
+				try {
+					uuid = trim(readfile('/proc/sys/kernel/random/uuid') ?? '');
+				} catch (e) {}
 				if (match(uuid, /^[0-9A-Fa-f-]+$/) == null || uuid == '')
 					uuid = 'cred';
 				tmp = `/tmp/vlucky-lookup-${uuid}.env`;
@@ -611,15 +595,15 @@ const methods = {
 					if (t == '')
 						continue;
 					const p = split(t, '\t');
-					if (length(p) < 4 || p[0] == '')
+					if (length(p) < 6 || p[0] == '')
 						continue;
 					push(records, {
 						record_id: p[0],
 						value: p[1],
 						line: p[2],
 						status: p[3],
-						rr: (length(p) > 4) ? p[4] : '',
-						domain: (length(p) > 5) ? p[5] : ''
+						rr: p[4],
+						domain: p[5]
 					});
 				}
 
@@ -684,15 +668,10 @@ const methods = {
 			const d = norm.data;
 			const u = load_uci();
 
-			/* 先清空：删除除 general / connlimit 外的全部配置段，general 与 connlimit 随后整体覆盖 */
-			const olds = [];
-			u.foreach('vlucky', null, (s) => {
-				const t = str(s['.type']);
-				if (t != 'general' && t != 'connlimit')
-					push(olds, s['.name']);
-			});
-			for (let sid in olds)
-				u.delete('vlucky', sid);
+			/* 先清空 record/forward/wol 段，general 与 connlimit 随后整体覆盖 */
+			clear_sections(u, 'record');
+			clear_sections(u, 'forward');
+			clear_sections(u, 'wol');
 
 			if (u.get('vlucky', 'general') == null)
 				u.set('vlucky', 'general', 'general');

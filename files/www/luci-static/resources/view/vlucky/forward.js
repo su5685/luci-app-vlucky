@@ -3,7 +3,7 @@
 'require rpc';
 'require view.vlucky.common as vlk';
 
-const callGet = rpc.declare({ object: 'vlucky', method: 'get_forward' });
+const callGet = rpc.declare({ object: 'vlucky', method: 'get_forward', reject: true });
 const callSet = rpc.declare({ object: 'vlucky', method: 'set_forward', params: ['rules'], reject: true });
 const callClear = rpc.declare({ object: 'vlucky', method: 'clear_forward', reject: true });
 
@@ -63,11 +63,6 @@ return view.extend({
 		}
 
 		function apply(res) {
-			if (typeof res === 'number') {
-				status.style.whiteSpace = 'pre-line';
-				status.textContent = vlk.rpcStatus(res);
-				return;
-			}
 			if (!res || !res.ok)
 				return;
 			while (tbody.firstChild)
@@ -136,10 +131,6 @@ return view.extend({
 			}
 
 			callSet(rules).then((res) => {
-				if (typeof res === 'number') {
-					vlk.message(vlk.rpcStatus(res));
-					return callGet().then(apply);
-				}
 				const msg = (res && res.message) || '';
 				vlk.message((res && res.ok ? '已生效。\n' : '应用失败。' + (msg ? '' : '（后端无输出，请查看 logread -e rpcd）') + '\n') + msg);
 				return callGet().then(apply);
@@ -151,10 +142,6 @@ return view.extend({
 				return;
 
 			callClear().then((res) => {
-				if (typeof res === 'number') {
-					vlk.message(vlk.rpcStatus(res));
-					return callGet().then(apply);
-				}
 				const msg = (res && res.message) || '';
 				vlk.message((res && res.ok ? '已清空旧转发。\n' : '清空失败。' + (msg ? '' : '（后端无输出，请查看 logread -e rpcd）') + '\n') + msg);
 				return callGet().then(apply);

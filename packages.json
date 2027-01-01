@@ -30,9 +30,6 @@
       "www/luci-static/resources/view/vlucky/connlimit.js",
       "www/luci-static/resources/view/vlucky/forward.js",
       "www/luci-static/resources/view/vlucky/wol.js"
-    ],
-    "postinstall": "/etc/init.d/rpcd restart >/dev/null 2>&1\n/etc/init.d/vlucky enable >/dev/null 2>&1\n/etc/init.d/vlucky restart >/dev/null 2>&1\n/etc/init.d/vlucky-forward enable >/dev/null 2>&1\n/etc/init.d/vlucky-forward restart >/dev/null 2>&1\nuci -q show vlucky 2>/dev/null | grep -q \"=forward$\" && /usr/bin/vlucky-forward apply >/dev/null 2>&1\n[ -n \"$(uci -q get vlucky.connlimit.subnet)\" ] && /usr/bin/vlucky-connlimit set \"$(uci -q get vlucky.connlimit.limit)\" \"$(uci -q get vlucky.connlimit.subnet)\" >/dev/null 2>&1\n/usr/bin/vlucky-wol apply >/dev/null 2>&1\nexit 0",
-    "predeinstall": "/usr/bin/vlucky-cleanup all >/dev/null 2>&1\nexit 0",
-    "postdeinstall": "/etc/init.d/rpcd restart >/dev/null 2>&1\nrm -f /tmp/luci-indexcache* /tmp/luci-modulecache/* 2>/dev/null\nexit 0"
+    ]
   }
 }

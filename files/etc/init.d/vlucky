@@ -36,9 +36,6 @@ write_cron() {
 	config_get interval general interval 10
 
 	mkdir -p /etc/crontabs
-	# 旧版本写到 /etc/crontabs/vlucky，BusyBox crond 以文件名为用户名，
-	# 系统不存在 vlucky 用户会直接跳过（user vlucky: no such user），必须清理。
-	rm -f /etc/crontabs/vlucky
 	remove_block
 
 	if [ "$enabled" = "1" ]; then
@@ -78,7 +75,6 @@ start() {
 }
 
 stop() {
-	rm -f /etc/crontabs/vlucky
 	remove_block
 	/etc/init.d/cron restart >/dev/null 2>&1
 }

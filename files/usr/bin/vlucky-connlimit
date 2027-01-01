@@ -12,18 +12,7 @@ gen_rule() {
 	local s
 
 	for s in $subnets; do
-		case "$s" in
-			*[!0-9./]*) continue ;;
-		esac
-		case "$s" in
-			*.*.*.*/*) ;;
-			*) continue ;;
-		esac
-		if [ -n "$list" ]; then
-			list="${list}, ${s}"
-		else
-			list="$s"
-		fi
+		list="${list:+$list, }$s"
 	done
 
 	cat <<EOF

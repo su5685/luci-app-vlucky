@@ -3,7 +3,7 @@
 'require rpc';
 'require view.vlucky.common as vlk';
 
-const callGet = rpc.declare({ object: 'vlucky', method: 'get_connlimit' });
+const callGet = rpc.declare({ object: 'vlucky', method: 'get_connlimit', reject: true });
 const callSet = rpc.declare({
 	object: 'vlucky', method: 'set_connlimit',
 	params: ['limit', 'subnets'],
@@ -68,10 +68,6 @@ return view.extend({
 		}
 
 		function apply(res) {
-			if (typeof res === 'number') {
-				status.textContent = vlk.rpcStatus(res);
-				return;
-			}
 			if (!res || !res.ok)
 				return;
 			limit.value = res.limit || '80';
@@ -112,10 +108,6 @@ return view.extend({
 			}
 
 			callSet(String(n), subnets.join(',')).then((res) => {
-				if (typeof res === 'number') {
-					vlk.message(vlk.rpcStatus(res));
-					return callGet().then(apply);
-				}
 				const msg = (res && res.message) || '';
 				vlk.message((res && res.ok ? '已生效。\n' : '应用失败。' + (msg ? '' : '（后端无输出，请查看 logread -e rpcd）') + '\n') + msg);
 				return callGet().then(apply);
@@ -124,10 +116,6 @@ return view.extend({
 
 		function disable() {
 			callDisable().then((res) => {
-				if (typeof res === 'number') {
-					vlk.message(vlk.rpcStatus(res));
-					return callGet().then(apply);
-				}
 				const msg = (res && res.message) || '';
 				vlk.message((res && res.ok ? '已关闭限制并重启防火墙。\n' : '关闭失败。' + (msg ? '' : '（后端无输出，请查看 logread -e rpcd）') + '\n') + msg);
 				return callGet().then(apply);

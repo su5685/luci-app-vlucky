@@ -24,17 +24,17 @@
 
 | 包 | 依赖 | 说明 |
 | --- | --- | --- |
-| `luci-app-vlucky` | `luci-base`、`curl`、`openssl-util`、`ip`、`firewall4`、`kmod-nft-connlimit`、`socat`、`etherwake` | **唯一总包**（自 r33 起不再提供拆分包），一次下载一次安装，全部依赖由 apk 从固件软件源自动解析 |
+| `luci-app-vlucky` | `luci-base`、`curl`、`openssl-util`、`ip`、`firewall4`、`kmod-nft-connlimit`、`socat`、`etherwake` | **唯一总包**，一次下载一次安装，全部依赖由 apk 从固件软件源自动解析 |
 
-> `ip` 为虚拟依赖，`ip-tiny` 或 `ip-full` 任一均可，避免冲突。从旧版拆分包（`-base` / `-ddns` / `-connlimit` / `-forward` / `-wol`）迁移时，先 `apk del` 这些拆分包（保留 `/etc/config/vlucky`），再安装本总包即可。
+> `ip` 为虚拟依赖，`ip-tiny` 或 `ip-full` 任一均可，避免冲突。
 
 - **不再包含**：`luci-compat`、`luci-mod-admin-full`、`ca-certificates`、Lua 控制器与 `.htm` 模板。HTTPS 证书由 `libcurl` 自带的 `ca-bundle` 提供。
-- **定时任务**：由 busybox 内置 crond 执行（`/etc/init.d/cron`）。DDNS 与 WOL 的定时行分别以 `# >>> vlucky ddns >>>`、`# >>> vlucky wol >>>` 标记块写入 `/etc/crontabs/root`，保留用户其他 cron 任务；不再使用独立 crontab 文件（BusyBox crond 以文件名为用户名，非 root 文件名会被跳过）。
+- **定时任务**：由 busybox 内置 crond 执行（`/etc/init.d/cron`）。DDNS 与 WOL 的定时行分别以 `# >>> vlucky ddns >>>`、`# >>> vlucky wol >>>` 标记块写入 `/etc/crontabs/root`，保留用户其他 cron 任务（BusyBox crond 只接受以系统用户命名的 crontab 文件，统一写入 root 最稳妥）。
 - **已验证目标**：OpenWrt 25.12 SDK `apk mkpkg` 打包；烽火 HG5585F（Airoha AN7581，aarch64，PonWrt/OpenWrt）等 `all` 架构包可跨架构安装，前提是固件软件源提供上述依赖。
 
 ## 在线编译与下载
 
-仓库带 GitHub Actions 工作流 `.github/workflows/build-apk.yml`，使用 OpenWrt 25.12 SDK 自带的 `apk mkpkg` 直接打包纯文件包（无需编译 OpenSSL、内核模块等整条依赖链）。包清单统一维护在 `packages.json`（仅 `luci-app-vlucky` 一个总包）。
+仓库带 GitHub Actions 工作流 `.github/workflows/build-apk.yml`，使用 OpenWrt 25.12 SDK 自带的 `apk mkpkg` 直接打包纯文件包（无需编译 OpenSSL、内核模块等整条依赖链）。包清单（文件、依赖、描述）维护在 `packages.json`（仅 `luci-app-vlucky` 一个总包），安装/卸载钩子统一写在 `Makefile` 中由工作流复用。
 
 - **直接下载成品**：[Releases / latest-apk](https://github.com/su5685/luci-app-vlucky/releases/tag/latest-apk)
 - **手动触发编译**：仓库 **Actions → Build OpenWrt apk → Run workflow**，或推送提交到 `main` 自动触发；产物在 **Artifacts（`luci-app-vlucky-apk`）** 并自动更新到上述 Release。
@@ -56,7 +56,7 @@ make package/luci-app-vlucky/compile
 **安装（唯一总包，一次下载、一条命令，全部模块一次装齐）**：
 
 ```sh
-wget -O /tmp/luci-app-vlucky.apk https://github.com/su5685/luci-app-vlucky/releases/download/latest-apk/luci-app-vlucky_1.0.0-r37_all.apk
+wget -O /tmp/luci-app-vlucky.apk https://github.com/su5685/luci-app-vlucky/releases/download/latest-apk/luci-app-vlucky_1.0.0-r38_all.apk
 apk add --allow-untrusted /tmp/luci-app-vlucky.apk
 ```
 
@@ -68,7 +68,7 @@ apk add --allow-untrusted /tmp/luci-app-vlucky.apk
 
 - **阿里云 IPv6 DDNS**：填 AccessKey ID / Secret、域名，添加解析记录（主机记录 RR、来源接口、IPv6 后缀、阿里云记录 ID），设置定时开关与更新间隔（支持 1/5/10/15/30/60 分钟）；**每条记录必须绑定阿里云记录 ID**（`UpdateDomainRecord` 的必需参数，不填无法更新）：填好 RR、接口和凭据后点该行「查询ID」，后端调用 `DescribeDomainRecords`（`RRKeyWord` + `SearchMode=EXACT`）按 RR + AAAA 精确查询——唯一匹配自动填入，多条时弹窗列出每条记录的记录 ID、主机记录（RR）、完整域名、当前值、线路与状态供选择；查询时凭据经 0600 临时文件传入脚本，不会出现在进程命令行里。保存前会逐行校验，缺少 RR / 接口 / 记录 ID 会直接提示并阻止保存，后端 `set_records` 同样拒绝不完整记录（不再静默丢弃）。点「立即同步」先保存再同步并查看执行结果（成功/失败按脚本退出码区分）；「查看运行日志」可看 `/tmp/vlucky-ddns.log` 中每次定时/手动执行记录。Secret 留空表示保持原值，仅保存在设备本地 UCI；不能同时填写新 Secret 并勾选清除。同步前按 RecordId 调用 `DescribeDomainRecordInfo` 读取当前值，并校验该记录确实属于所填域名与 RR；DDNS 选地址时优先公网 2000::/3（GUA）、排除 deprecated/tentative，找不到公网地址才退回 ULA。
 - **UDP 连接数限制**：默认无规则；设置每源 IP UDP 连接上限并添加 IPv4 CIDR 网段后点「保存并生效」，会先删除原有网段与规则文件再按当前内容重新生成并重启防火墙（网段严格校验为 4 段 IPv4/0-32，重复网段自动去重；`fw4 check` 失败时回滚 nft 规则与 UCI 配置）；点「关闭并生效」清除规则、清空网段并重启防火墙。
-- **端口转发**：添加监听端口、协议、目标 IPv4 与目标端口；保存后 socat 进程与防火墙放行规则同时生效，删除规则后对应端口自动不再放行。点「清空旧转发」并确认后，会删除已保存的全部转发规则（`/etc/config/vlucky` 中的 forward 段）、停止 `vlucky-forward` 服务并结束匹配的旧 socat 进程（`TCP6-LISTEN:` / `UDP6-RECVFROM:`），同时清理 `/etc/config/firewall` 中的 `vlucky_forward_*` 与同名历史规则、历史 `/etc/nftables.d/vlucky-forward.nft`，`fw4 check` 失败会自动回滚防火墙配置。
+- **端口转发**：添加监听端口、协议、目标 IPv4 与目标端口；保存后 socat 进程与防火墙放行规则同时生效，删除规则后对应端口自动不再放行。点「清空旧转发」并确认后，会删除已保存的全部转发规则（`/etc/config/vlucky` 中的 forward 段）、停止 `vlucky-forward` 服务并结束匹配的旧 socat 进程（`TCP6-LISTEN:` / `UDP6-RECVFROM:`），同时清理 `/etc/config/firewall` 中的 `vlucky_forward_tcp` / `vlucky_forward_udp` 放行规则，`fw4 check` 失败会自动回滚防火墙配置。
 - **网络唤醒**：默认已有一条 `50 8 * * * /usr/bin/etherwake -D -i br-lan B0:41:6F:0E:91:7B`；可编辑/删除/新增设备，关闭某条的「定时」后仅保留手动唤醒；点「立即唤醒」或「立即唤醒全部」发送魔法包。
 
 ## 系统升级（sysupgrade）后的行为
@@ -92,14 +92,13 @@ apk add --allow-untrusted /tmp/luci-app-vlucky.apk
 
 装完可点一次各页面的状态/刷新确认；若升级时选择了**不保留配置**，则 `/etc/config/vlucky` 会回到默认值，需要重新填写并保存。
 
-> r23 及更早版本没有 `keep.d`，用它们做的 sysupgrade 不会备份 `/etc/config/vlucky`，升级后配置需重填；从 r24 起解决。
 
 ## 卸载（apk del）时的清理行为
 
-从 r32 起，包内注册了 `pre-deinstall` / `post-deinstall` 钩子（`/usr/bin/vlucky-cleanup`），`apk del` 时会自动清掉不属于包文件清单的运行期残留，无需再手工收拾：
+包内注册了 `pre-deinstall` / `post-deinstall` 钩子（`/usr/bin/vlucky-cleanup`），`apk del` 时会自动清掉不属于包文件清单的运行期残留，无需再手工收拾：
 
-- **DDNS / WOL 定时**：删除 `/etc/crontabs/root` 中 `# >>> vlucky ddns >>>` 与 `# >>> vlucky wol >>>` 两个标记块（块外用户自己的定时任务保留），删除 `/tmp/vlucky-ddns.log` 和旧版 `/etc/crontabs/vlucky*` 残留文件，并重启 cron；
-- **UDP 连接数限制**：删除 `/etc/nftables.d/connlimit-rule.nft`（及 `.vlucky-bak`），重启防火墙卸载内核里的规则；
+- **DDNS / WOL 定时**：删除 `/etc/crontabs/root` 中 `# >>> vlucky ddns >>>` 与 `# >>> vlucky wol >>>` 两个标记块（块外用户自己的定时任务保留），删除 `/tmp/vlucky-ddns.log`，并重启 cron；
+- **UDP 连接数限制**：删除 `/etc/nftables.d/connlimit-rule.nft`，重启防火墙卸载内核里的规则；
 - **端口转发**：停止并 disable `vlucky-forward` 服务（socat 进程随之退出），删除 `/etc/config/firewall` 中 `vlucky_forward_tcp` / `vlucky_forward_udp` 放行规则，重启防火墙；
 - **清理后**：`post-deinstall` 重启 `rpcd`（卸载内存中的 `vlucky` ubus 对象）并清除 LuCI 菜单缓存。
 
@@ -119,7 +118,7 @@ apk add --allow-untrusted /tmp/luci-app-vlucky.apk
 具体核对结果：
 
 - **配置段**：DDNS 保存只改 `general`/`record`；Connlimit 只改 `connlimit`；Forward 只重建 `forward`；WOL 只重建 `wol`。DDNS 定时运行时对 UCI 只读。
-- **定时任务**：DDNS 与 WOL 各自在 `/etc/crontabs/root` 中维护独立标记块（`# >>> vlucky ddns >>>` 与 `# >>> vlucky wol >>>`），互不覆盖，也不改动块外的用户任务。旧版本曾写入 `/etc/crontabs/vlucky`、`/etc/crontabs/vlucky-wol`，但 BusyBox crond 以 crontab 文件名为用户名，`vlucky` 不是系统用户，会报 `user vlucky: no such user` 并跳过，因此 r22 起改用 root 标记块并在启动/安装时自动清理旧文件。
+- **定时任务**：DDNS 与 WOL 各自在 `/etc/crontabs/root` 中维护独立标记块（`# >>> vlucky ddns >>>` 与 `# >>> vlucky wol >>>`），互不覆盖，也不改动块外的用户任务。BusyBox crond 以 crontab 文件名为用户名，因此统一使用 `root` 文件而非独立 crontab 文件。
 - **防火墙规则**：Connlimit 生成 `chain connlimit_forward`（hook forward，priority 1，nftables.d include）；Forward 通过 `uci` 维护 `/etc/config/firewall` 中专属的 `vlucky_forward_tcp` / `vlucky_forward_udp` 通信规则（`src=wan`、入站 IPv6、目标为本设备、按协议放行监听端口），使放行规则进入 fw4 自身 input 链，避免被 fw4 默认 `policy drop` 覆盖。两者都带 `fw4 check` 失败自动回滚；只删除/重建自己前缀的规则段，不影响用户其他防火墙规则。
 - **进程与启动**：`/etc/init.d/vlucky`（START=95，管 DDNS cron）与 `/etc/init.d/vlucky-forward`（START=96，procd 管 socat）是不同服务；`postinst` 自动 enable 这两个服务、重启 `vlucky` 写入 DDNS 定时块并生成 WOL 默认定时规则。
 - **RPC 后端**：所有模块共用 `/usr/share/rpcd/ucode/vlucky` 一个 ucode 插件、一个 ACL 组 `luci-app-vlucky`，各方法彼此独立，无全局可变状态（每次调用重新加载 UCI cursor）。`luci-app-vlucky` 的 `postinst` 会自动 `/etc/init.d/rpcd restart`，无需重启路由器即可注册新的 ubus 对象与 ACL。
@@ -129,8 +128,8 @@ apk add --allow-untrusted /tmp/luci-app-vlucky.apk
 
 ```text
 luci-app-vlucky/
-├── Makefile                                   # OpenWrt 单包定义与 apk 依赖
-├── packages.json                              # 在线打包清单（文件、依赖、安装/卸载钩子）
+├── Makefile                                   # OpenWrt 单包定义、apk 依赖与安装/卸载钩子
+├── packages.json                              # 在线打包清单（文件、依赖、描述）
 ├── files/
 │   ├── lib/upgrade/keep.d/vlucky                # sysupgrade 保留清单
 │   ├── etc/config/vlucky                      # UCI 默认配置（含 WOL 默认规则）
@@ -163,8 +162,6 @@ DDNS 的定时任务与「立即同步」调用同一个 `/usr/bin/vlucky-ddns r
 ```sh
 uci show vlucky.general                 # 确认 enabled='1'，interval='1'（验证用 1 分钟）
 cat /etc/crontabs/root                  # 应看到 # >>> vlucky ddns >>> 块内的 * * * * * 任务
-ls /etc/crontabs/                       # 不应再有 vlucky / vlucky-wol 旧文件
-logread -e crond | tail -20             # 若出现 user vlucky: no such user 说明是旧版本
 # 等待 1～2 分钟
 tail -n 20 /tmp/vlucky-ddns.log         # 应出现新的 [时间] === Aliyun IPv6 DDNS Start === 与 Done 记录
 ```

@@ -42,11 +42,19 @@ jobs:
           REL=$(sed -n 's/^PKG_RELEASE:=//p' "$GITHUB_WORKSPACE/Makefile")
           VERSION="${VER}-r${REL}"
           python3 - "$VERSION" <<'PY'
-          import json, os, shutil, subprocess, sys
+          import json, os, re, shutil, subprocess, sys
 
           version = sys.argv[1]
           manifest = json.load(open('packages.json', encoding='utf-8'))
+          makefile = open('Makefile', encoding='utf-8').read()
           apk = '/tmp/ow-sdk/staging_dir/host/bin/apk'
+
+          def mk_hook(pkg, hook):
+              m = re.search(r'define Package/%s/%s\r?\n(.*?)\r?\nendef' % (re.escape(pkg), hook), makefile, re.S)
+              if not m:
+                  return ''
+              body = m.group(1).replace('$$', '$')
+              return re.sub(r'^#!.*\n', '', body).strip()
 
           for name, spec in manifest.items():
               pkg = '/tmp/vlucky-pkg-' + name
@@ -79,24 +87,17 @@ jobs:
               for item in info:
                   cmd += ['--info', item]
 
-              # Mount-point hooks supported by apk-tools 3. On upgrade apk only runs
-              # pre-upgrade/post-upgrade, on fresh install pre-install/post-install,
-              # on removal pre-deinstall/post-deinstall, so keep both install names.
-              for hook_name, key in (
-                  ('pre-install', 'preinstall'),
-                  ('post-install', 'postinstall'),
-                  ('pre-upgrade', 'preupgrade'),
-                  ('post-upgrade', 'postupgrade'),
-                  ('pre-deinstall', 'predeinstall'),
-                  ('post-deinstall', 'postdeinstall'),
-              ):
-                  body = spec.get(key)
-                  # Like OpenWrt's package-pack.mk: if no dedicated upgrade hook
-                  # is given, reuse the install hook so upgrades run it as well.
-                  if not body and hook_name == 'pre-upgrade':
-                      body = spec.get('preinstall')
-                  if not body and hook_name == 'post-upgrade':
-                      body = spec.get('postinstall')
+              # apk-tools 3 runs post-install on fresh install, post-upgrade on
+              # upgrade, pre-deinstall/post-deinstall on removal. Hook bodies
+              # come from the Makefile so SDK and CI builds stay in sync.
+              postinst = mk_hook(name, 'postinst')
+              hooks = (
+                  ('post-install', postinst),
+                  ('post-upgrade', postinst),
+                  ('pre-deinstall', mk_hook(name, 'prerm')),
+                  ('post-deinstall', mk_hook(name, 'postrm')),
+              )
+              for hook_name, body in hooks:
                   if not body:
                       continue
                   script = '/tmp/vlucky-%s-%s' % (hook_name, name)
@@ -129,10 +130,10 @@ jobs:
             OpenWrt 25.12+ `.apk` package (`PKGARCH:=all`), native JS + ucode LuCI, **no `luci-compat` / no Lua**.
 
             **单包安装（全部模块一次装齐，依赖自动从固件源解析）**：
-            `luci-app-vlucky_1.0.0-r37_all.apk`
+            `luci-app-vlucky_1.0.0-r38_all.apk`
 
             ```sh
-            apk add --allow-untrusted /tmp/luci-app-vlucky_1.0.0-r37_all.apk
+            apk add --allow-untrusted /tmp/luci-app-vlucky_1.0.0-r38_all.apk
             ```
           files: /tmp/luci-app-vlucky*_all.apk
 

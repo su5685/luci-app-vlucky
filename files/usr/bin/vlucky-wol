@@ -49,8 +49,6 @@ apply() {
 	local sections section enabled mac iface cron_expr added=0
 
 	mkdir -p /etc/crontabs
-	# 旧版本写到 /etc/crontabs/vlucky-wol，非 root 文件名会被 BusyBox crond 跳过，清理掉
-	rm -f /etc/crontabs/vlucky-wol
 	remove_block
 
 	sections=$(uci -q show vlucky | awk -F'[.=]' '$1=="vlucky" && $3=="wol" {print $2}' | sort -u)

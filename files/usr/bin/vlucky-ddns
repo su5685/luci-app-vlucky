@@ -1,6 +1,6 @@
 #!/bin/sh
 # Aliyun IPv6 DDNS - driven by /etc/config/vlucky
-# Keeps the original AliDNS HMAC-SHA1 signing flow; config moved to UCI.
+# Reads credentials/records from UCI (/etc/config/vlucky).
 
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 
@@ -45,6 +45,14 @@ urlencode() {
 
 sign() {
 	printf '%s' "$1" | openssl dgst -sha1 -hmac "$2" -binary | openssl enc -base64 | tr -d '\n'
+}
+
+# 签名并发送 AliDNS GET 请求；$1 为已按参数名排序、未附加 Signature 的查询串
+api_call() {
+	local qs="$1"
+	local sig
+	sig=$(sign "GET&%2F&$(urlencode "$qs")" "${ACCESS_KEY_SECRET}&")
+	curl -s --connect-timeout 10 --max-time 15 "https://alidns.aliyuncs.com/?${qs}&Signature=$(urlencode "$sig")"
 }
 
 # 规范化 suffix：::225 -> 0:0:0:225
@@ -120,12 +128,8 @@ query_current_value() {
 	qs="${qs}&SignatureVersion=$(urlencode "1.0")"
 	qs="${qs}&Timestamp=$(urlencode "$timestamp")"
 	qs="${qs}&Version=$(urlencode "2015-01-09")"
-	local string_to_sign="GET&%2F&$(urlencode "$qs")"
-	local sig=$(sign "$string_to_sign" "${ACCESS_KEY_SECRET}&")
-	local url="https://alidns.aliyuncs.com/?${qs}&Signature=$(urlencode "$sig")"
-
 	local response curl_rc
-	response=$(curl -s --connect-timeout 10 --max-time 15 "$url")
+	response=$(api_call "$qs")
 	curl_rc=$?
 
 	if [ "$curl_rc" -ne 0 ] || [ -z "$response" ]; then
@@ -196,19 +200,12 @@ lookup_records() {
 	qs="${qs}&Timestamp=$(urlencode "$timestamp")"
 	qs="${qs}&Type=$(urlencode "AAAA")"
 	qs="${qs}&Version=$(urlencode "2015-01-09")"
-	local string_to_sign="GET&%2F&$(urlencode "$qs")"
-	local sig=$(sign "$string_to_sign" "${ACCESS_KEY_SECRET}&")
-	local url="https://alidns.aliyuncs.com/?${qs}&Signature=$(urlencode "$sig")"
 	local response curl_rc
-	response=$(curl -s --connect-timeout 8 --max-time 15 "$url")
+	response=$(api_call "$qs")
 	curl_rc=$?
 
-	if [ "$curl_rc" -ne 0 ] && [ -z "$response" ]; then
+	if [ "$curl_rc" -ne 0 ] || [ -z "$response" ]; then
 		echo "请求阿里云 API 失败（curl 退出码 ${curl_rc}，请检查路由器网络/DNS 与系统时间）" >&2
-		return 1
-	fi
-	if [ -z "$response" ]; then
-		echo "请求阿里云 API 失败（无响应，请检查路由器网络）" >&2
 		return 1
 	fi
 	if api_request_error "$response"; then
@@ -249,14 +246,10 @@ update_record() {
 	qs="${qs}&Type=$(urlencode "AAAA")"
 	qs="${qs}&Value=$(urlencode "$ip")"
 	qs="${qs}&Version=$(urlencode "2015-01-09")"
-	local string_to_sign="GET&%2F&$(urlencode "$qs")"
-	local sig=$(sign "$string_to_sign" "${ACCESS_KEY_SECRET}&")
-	local url="https://alidns.aliyuncs.com/?${qs}&Signature=$(urlencode "$sig")"
-
 	local response curl_rc
-	response=$(curl -s --connect-timeout 10 --max-time 15 "$url")
+	response=$(api_call "$qs")
 	curl_rc=$?
-	if [ "$curl_rc" -ne 0 ] && [ -z "$response" ]; then
+	if [ "$curl_rc" -ne 0 ] || [ -z "$response" ]; then
 		log "[${rr}/${record_id}] ERROR: update request failed (curl exit ${curl_rc})"
 		echo ""
 		return

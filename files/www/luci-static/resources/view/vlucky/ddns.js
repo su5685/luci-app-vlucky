@@ -4,16 +4,16 @@
 'require ui';
 'require view.vlucky.common as vlk';
 
-const callGetConfig = rpc.declare({ object: 'vlucky', method: 'get_config' });
+const callGetConfig = rpc.declare({ object: 'vlucky', method: 'get_config', reject: true });
 const callSetConfig = rpc.declare({
 	object: 'vlucky', method: 'set_config',
 	params: ['enabled', 'interval', 'access_key_id', 'access_key_secret', 'clear_secret', 'domain'],
 	reject: true
 });
-const callGetRecords = rpc.declare({ object: 'vlucky', method: 'get_records' });
+const callGetRecords = rpc.declare({ object: 'vlucky', method: 'get_records', reject: true });
 const callSetRecords = rpc.declare({ object: 'vlucky', method: 'set_records', params: ['records'], reject: true });
 const callSync = rpc.declare({ object: 'vlucky', method: 'sync', reject: true });
-const callInterfaces = rpc.declare({ object: 'vlucky', method: 'get_interfaces' });
+const callInterfaces = rpc.declare({ object: 'vlucky', method: 'get_interfaces', reject: true });
 const callGetLog = rpc.declare({ object: 'vlucky', method: 'get_log', reject: true });
 const callLookupRecord = rpc.declare({
 	object: 'vlucky', method: 'lookup_record_id',
@@ -45,10 +45,6 @@ return view.extend({
 				E('label', {}, '更新间隔（分钟）'), interval,
 				vlk.button('查看运行日志', '', () => {
 					callGetLog().then((res) => {
-						if (typeof res === 'number') {
-							out.textContent = vlk.rpcStatus(res);
-							return;
-						}
 						out.textContent = (res && res.log)
 							? res.log
 							: '暂无日志：定时任务尚未执行，可点「立即同步」或等待下一次定时触发后再查看。';
@@ -213,28 +209,12 @@ return view.extend({
 			}
 			vlk.message('正在查询 RR=' + rr + ' 的 AAAA 解析记录...');
 			callLookupRecord(rr, ak.value.trim(), sk.value.trim(), domain.value.trim()).then((res) => {
-				if (typeof res === 'number') {
-					vlk.message(vlk.rpcStatus(res));
-					return;
-				}
 				if (!res || !res.ok) {
-					let msg = (res && res.message) ? res.message : '';
-					if (!msg) {
-						try {
-							msg = '查询记录 ID 失败（RPC 返回异常：' + JSON.stringify(res) + '）';
-						} catch (e) {
-							msg = '查询记录 ID 失败（RPC 返回异常：' + res + '）';
-						}
-					}
-					vlk.message(msg);
+					vlk.message((res && res.message) || '查询记录 ID 失败');
 					return;
 				}
-				let list = res.records || [];
+				const list = res.records || [];
 				const rid = tr.querySelector('[name="record_id"]');
-				// 只保留主机记录（RR）与当前行一致的结果，兼容旧版未按 EXACT 过滤的返回
-				const matched = list.filter((rec) => !rec.rr || rec.rr.toLowerCase() === rr.toLowerCase());
-				if (matched.length)
-					list = matched;
 				if (list.length === 0) {
 					vlk.message('未找到 RR=' + rr + ' 的 AAAA 解析记录');
 					return;
@@ -297,20 +277,12 @@ return view.extend({
 				clearSk.checked ? '1' : '0',
 				domain.value.trim()
 			).then((res) => {
-				if (typeof res === 'number') {
-					vlk.message(vlk.rpcStatus(res));
-					return false;
-				}
 				if (!res || !res.ok) {
 					vlk.message((res && res.message) || '配置保存失败');
 					return false;
 				}
 				const hasSecret = !!res.has_secret;
 				return callSetRecords(rows).then((r2) => {
-					if (typeof r2 === 'number') {
-						vlk.message(vlk.rpcStatus(r2));
-						return false;
-					}
 					if (!r2 || !r2.ok) {
 						vlk.message((r2 && r2.message) || '记录保存失败');
 						return false;
@@ -347,10 +319,6 @@ return view.extend({
 					save().then((ok) => {
 						if (ok === false) return;
 						return callSync().then((res) => {
-							if (typeof res === 'number') {
-								vlk.message(vlk.rpcStatus(res));
-								return;
-							}
 							const code = (res && res.code != null) ? res.code : '?';
 							vlk.message((res && res.ok ? '同步成功（退出码 ' + code + '）\n' : '同步失败（退出码 ' + code + '）\n') + ((res && res.output) || ''));
 						}).catch((e) => vlk.message(vlk.rpcError(e)));
