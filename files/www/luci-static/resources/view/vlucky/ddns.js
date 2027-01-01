@@ -224,33 +224,43 @@ return view.extend({
 					vlk.message(msg);
 					return;
 				}
-				const list = res.records || [];
+				let list = res.records || [];
 				const rid = tr.querySelector('[name="record_id"]');
+				// 只保留主机记录（RR）与当前行一致的结果，兼容旧版未按 EXACT 过滤的返回
+				const matched = list.filter((rec) => !rec.rr || rec.rr.toLowerCase() === rr.toLowerCase());
+				if (matched.length)
+					list = matched;
+				if (list.length === 0) {
+					vlk.message('未找到 RR=' + rr + ' 的 AAAA 解析记录');
+					return;
+				}
 				if (list.length === 1) {
 					rid.value = list[0].record_id;
-					vlk.message('已填入记录 ID：' + list[0].record_id + '（当前值：' + list[0].value + '）');
+					vlk.message('已填入记录 ID：' + list[0].record_id + '（RR=' + (list[0].rr || rr) + '，当前值：' + list[0].value + '）');
 					return;
 				}
 				const rows = [];
 				for (let rec of list) {
 					rows.push(E('tr', {}, [
 						E('td', {}, rec.record_id),
+						E('td', {}, rec.rr || '-'),
+						E('td', {}, rec.domain || '-'),
 						E('td', { 'class': 'vlk-ipv6' }, rec.value),
 						E('td', {}, rec.line || '-'),
 						E('td', {}, rec.status === 'ENABLE' ? '启用' : (rec.status || '-')),
 						E('td', {}, vlk.button('选用', 'cbi-button-action vlk-mini', () => {
 							rid.value = rec.record_id;
 							ui.hideModal();
-							vlk.message('已填入记录 ID：' + rec.record_id);
+							vlk.message('已填入记录 ID：' + rec.record_id + '（RR=' + (rec.rr || rr) + '）');
 						}))
 					]));
 				}
 				ui.showModal('选择解析记录（RR=' + rr + '）', [
-					E('p', {}, '该主机记录下有多条 AAAA 记录，请选择要绑定的那一条：'),
+					E('p', {}, '查询到多条 AAAA 记录，请根据主机记录（RR）、完整域名和当前值选择要绑定的那一条：'),
 					E('table', { 'class': 'vlk-table' }, [
 						E('thead', {}, [E('tr', {}, [
-							E('th', {}, '记录 ID'), E('th', {}, '当前值'),
-							E('th', {}, '线路'), E('th', {}, '状态'), E('th', {}, '')
+							E('th', {}, '记录 ID'), E('th', {}, '主机记录（RR）'), E('th', {}, '完整域名'),
+							E('th', {}, '当前值'), E('th', {}, '线路'), E('th', {}, '状态'), E('th', {}, '')
 						])]),
 						E('tbody', {}, rows)
 					]),

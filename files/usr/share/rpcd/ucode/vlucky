@@ -567,7 +567,9 @@ const methods = {
 						record_id: p[0],
 						value: p[1],
 						line: p[2],
-						status: p[3]
+						status: p[3],
+						rr: (length(p) > 4) ? p[4] : '',
+						domain: (length(p) > 5) ? p[5] : ''
 					});
 				}
 

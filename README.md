@@ -56,7 +56,7 @@ make package/luci-app-vlucky/compile
 **安装（唯一总包，一次下载、一条命令，全部模块一次装齐）**：
 
 ```sh
-wget -O /tmp/luci-app-vlucky.apk https://github.com/su5685/luci-app-vlucky/releases/download/latest-apk/luci-app-vlucky_1.0.0-r33_all.apk
+wget -O /tmp/luci-app-vlucky.apk https://github.com/su5685/luci-app-vlucky/releases/download/latest-apk/luci-app-vlucky_1.0.0-r34_all.apk
 apk add --allow-untrusted /tmp/luci-app-vlucky.apk
 ```
 
@@ -66,7 +66,7 @@ apk add --allow-untrusted /tmp/luci-app-vlucky.apk
 
 安装后在 LuCI **系统 → Vlucky** 下配置：
 
-- **阿里云 IPv6 DDNS**：填 AccessKey ID / Secret、域名，添加解析记录（主机记录 RR、来源接口、IPv6 后缀、阿里云记录 ID），设置定时开关与更新间隔（支持 1/5/10/15/30/60 分钟）；**每条记录必须绑定阿里云记录 ID**（`UpdateDomainRecord` 的必需参数，不填无法更新）：填好 RR、接口和凭据后点该行「查询ID」，后端调用 `DescribeDomainRecords` 按 RR + AAAA 查询——唯一匹配自动填入，多条时弹窗选择；保存前会逐行校验，缺少 RR / 接口 / 记录 ID 会直接提示并阻止保存，后端 `set_records` 同样拒绝不完整记录（不再静默丢弃）。点「立即同步」先保存再同步并查看执行结果；「查看运行日志」可看 `/tmp/vlucky-ddns.log` 中每次定时/手动执行记录。Secret 留空表示保持原值，仅保存在设备本地 UCI。
+- **阿里云 IPv6 DDNS**：填 AccessKey ID / Secret、域名，添加解析记录（主机记录 RR、来源接口、IPv6 后缀、阿里云记录 ID），设置定时开关与更新间隔（支持 1/5/10/15/30/60 分钟）；**每条记录必须绑定阿里云记录 ID**（`UpdateDomainRecord` 的必需参数，不填无法更新）：填好 RR、接口和凭据后点该行「查询ID」，后端调用 `DescribeDomainRecords`（`RRKeyWord` + `SearchMode=EXACT`）按 RR + AAAA 精确查询——唯一匹配自动填入，多条时弹窗列出每条记录的记录 ID、主机记录（RR）、完整域名、当前值、线路与状态供选择；保存前会逐行校验，缺少 RR / 接口 / 记录 ID 会直接提示并阻止保存，后端 `set_records` 同样拒绝不完整记录（不再静默丢弃）。点「立即同步」先保存再同步并查看执行结果；「查看运行日志」可看 `/tmp/vlucky-ddns.log` 中每次定时/手动执行记录。Secret 留空表示保持原值，仅保存在设备本地 UCI。
 - **UDP 连接数限制**：默认无规则；设置每源 IP UDP 连接上限并添加 IPv4 CIDR 网段后点「保存并生效」，会先删除原有网段与规则文件再按当前内容重新生成并重启防火墙；点「关闭并生效」清除规则、清空网段并重启防火墙。
 - **端口转发**：添加监听端口、协议、目标 IPv4 与目标端口；保存后 socat 进程与防火墙放行规则同时生效，删除规则后对应端口自动不再放行。
 - **网络唤醒**：默认已有一条 `50 8 * * * /usr/bin/etherwake -D -i br-lan B0:41:6F:0E:91:7B`；可编辑/删除/新增设备，关闭某条的「定时」后仅保留手动唤醒；点「立即唤醒」或「立即唤醒全部」发送魔法包。

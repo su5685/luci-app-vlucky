@@ -81,7 +81,8 @@ query_current_value() {
 	qs="${qs}&Action=$(urlencode "DescribeDomainRecords")"
 	qs="${qs}&DomainName=$(urlencode "$DOMAIN")"
 	qs="${qs}&Format=$(urlencode "JSON")"
-	qs="${qs}&RR=$(urlencode "$rr")"
+	qs="${qs}&RRKeyWord=$(urlencode "$rr")"
+	qs="${qs}&SearchMode=$(urlencode "EXACT")"
 	qs="${qs}&SignatureMethod=$(urlencode "HMAC-SHA1")"
 	qs="${qs}&SignatureNonce=$(urlencode "$nonce")"
 	qs="${qs}&SignatureVersion=$(urlencode "1.0")"
@@ -123,7 +124,7 @@ api_request_error() {
 	return 1
 }
 
-# 按 RR 查询域名下全部 AAAA 记录，每行输出：RecordId<TAB>Value<TAB>Line<TAB>Status
+# 按 RR 精确查询域名下 AAAA 记录，每行输出：RecordId<TAB>Value<TAB>Line<TAB>Status<TAB>RR<TAB>DomainName
 lookup_records() {
 	local rr="$1"
 	if [ -z "$rr" ]; then
@@ -142,7 +143,8 @@ lookup_records() {
 	qs="${qs}&DomainName=$(urlencode "$DOMAIN")"
 	qs="${qs}&Format=$(urlencode "JSON")"
 	qs="${qs}&PageSize=$(urlencode "500")"
-	qs="${qs}&RR=$(urlencode "$rr")"
+	qs="${qs}&RRKeyWord=$(urlencode "$rr")"
+	qs="${qs}&SearchMode=$(urlencode "EXACT")"
 	qs="${qs}&SignatureMethod=$(urlencode "HMAC-SHA1")"
 	qs="${qs}&SignatureNonce=$(urlencode "$nonce")"
 	qs="${qs}&SignatureVersion=$(urlencode "1.0")"
@@ -174,12 +176,14 @@ lookup_records() {
 		n = split($0, rec, "\n")
 		for (i = 1; i <= n; i++) {
 			s = rec[i]
-			id = ""; val = ""; line = ""; st = ""
+			id = ""; val = ""; line = ""; st = ""; rr = ""; dom = ""
 			if (match(s, /"RecordId":"[^"]*"/)) id = substr(s, RSTART + 12, RLENGTH - 13)
 			if (match(s, /"Value":"[^"]*"/)) val = substr(s, RSTART + 9, RLENGTH - 10)
 			if (match(s, /"Line":"[^"]*"/)) line = substr(s, RSTART + 8, RLENGTH - 9)
 			if (match(s, /"Status":"[^"]*"/)) st = substr(s, RSTART + 10, RLENGTH - 11)
-			if (id != "") printf "%s\t%s\t%s\t%s\n", id, val, line, st
+			if (match(s, /"RR":"[^"]*"/)) rr = substr(s, RSTART + 6, RLENGTH - 7)
+			if (match(s, /"DomainName":"[^"]*"/)) dom = substr(s, RSTART + 14, RLENGTH - 15)
+			if (id != "") printf "%s\t%s\t%s\t%s\t%s\t%s\n", id, val, line, st, rr, dom
 		}
 	}'
 }
