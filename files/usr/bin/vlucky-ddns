@@ -24,7 +24,6 @@ LOG_FILE=/tmp/vlucky-ddns.log
 log() {
 	local line="[$(date '+%Y-%m-%d %H:%M:%S')] $1"
 	echo "$line" >&2
-	logger -t "ipv6-ddns" "$1"
 	echo "$line" >> "$LOG_FILE"
 }
 

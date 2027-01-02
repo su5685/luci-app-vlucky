@@ -157,7 +157,7 @@ luci-app-vlucky/
 
 ## 定时更新日志验证
 
-DDNS 的定时任务与「立即同步」调用同一个 `/usr/bin/vlucky-ddns run`，每次执行都会带时间戳追加到 `/tmp/vlucky-ddns.log`（同时 `logger -t ipv6-ddns` 写入系统日志）。验证步骤：
+DDNS 的定时任务与「立即同步」调用同一个 `/usr/bin/vlucky-ddns run`，每次执行都会带时间戳追加到 `/tmp/vlucky-ddns.log`（不写入系统日志，排障请查看该文件）。验证步骤：
 
 ```sh
 uci show vlucky.general                 # 确认 enabled='1'，interval='1'（验证用 1 分钟）
