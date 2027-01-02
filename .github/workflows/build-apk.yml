@@ -130,10 +130,10 @@ jobs:
             OpenWrt 25.12+ `.apk` package (`PKGARCH:=all`), native JS + ucode LuCI, **no `luci-compat` / no Lua**.
 
             **单包安装（全部模块一次装齐，依赖自动从固件源解析）**：
-            `luci-app-vlucky_1.0.0-r38_all.apk`
+            `luci-app-vlucky_1.0.0-r39_all.apk`
 
             ```sh
-            apk add --allow-untrusted /tmp/luci-app-vlucky_1.0.0-r38_all.apk
+            apk add --allow-untrusted /tmp/luci-app-vlucky_1.0.0-r39_all.apk
             ```
           files: /tmp/luci-app-vlucky*_all.apk
 

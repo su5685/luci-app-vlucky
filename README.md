@@ -56,7 +56,7 @@ make package/luci-app-vlucky/compile
 **安装（唯一总包，一次下载、一条命令，全部模块一次装齐）**：
 
 ```sh
-wget -O /tmp/luci-app-vlucky.apk https://github.com/su5685/luci-app-vlucky/releases/download/latest-apk/luci-app-vlucky_1.0.0-r38_all.apk
+wget -O /tmp/luci-app-vlucky.apk https://github.com/su5685/luci-app-vlucky/releases/download/latest-apk/luci-app-vlucky_1.0.0-r39_all.apk
 apk add --allow-untrusted /tmp/luci-app-vlucky.apk
 ```
 
