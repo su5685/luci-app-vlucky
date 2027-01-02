@@ -143,7 +143,7 @@ return view.extend({
 
 			callClear().then((res) => {
 				const msg = (res && res.message) || '';
-				vlk.message((res && res.ok ? '已清空旧转发。\n' : '清空失败。' + (msg ? '' : '（后端无输出，请查看 logread -e rpcd）') + '\n') + msg);
+				vlk.message((res && res.ok ? '已清空转发。\n' : '清空失败。' + (msg ? '' : '（后端无输出，请查看 logread -e rpcd）') + '\n') + msg);
 				return callGet().then(apply);
 			}).catch((e) => vlk.message(vlk.rpcError(e)));
 		}
@@ -166,7 +166,7 @@ return view.extend({
 			E('div', { 'class': 'vlk-actions' }, [
 				vlk.button('新增转发', '', () => addRow()),
 				vlk.button('保存并生效', 'cbi-button-action', save),
-				vlk.button('清空旧转发', 'cbi-button-negative', clearAll)
+				vlk.button('清空转发', 'cbi-button-negative', clearAll)
 			]),
 			out
 		]));

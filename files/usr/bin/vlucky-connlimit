@@ -173,11 +173,34 @@ disable_config() {
 	return 1
 }
 
+# stats : 读取 connlimit 链上的丢包计数（自防火墙上次重载起），输出 "packets bytes"
+stats() {
+	local chain line packets bytes
+
+	chain=$(nft list chain inet fw4 connlimit_forward 2>/dev/null)
+	if [ -z "$chain" ]; then
+		echo "当前没有生效的连接数限制规则，请先「保存并生效」。"
+		return 1
+	fi
+
+	line=$(printf '%s\n' "$chain" | sed -n 's/.*counter packets \([0-9][0-9]*\) bytes \([0-9][0-9]*\).*/\1 \2/p' | head -n 1)
+	if [ -z "$line" ]; then
+		echo "未能从规则中读取到拦截计数器（nft 输出格式可能已变化）。"
+		return 1
+	fi
+
+	packets=${line%% *}
+	bytes=${line##* }
+	printf '%s %s\n' "$packets" "$bytes"
+	return 0
+}
+
 case "$1" in
 	set) shift; set_config "$@" ;;
 	disable) disable_config ;;
+	stats) stats ;;
 	*)
-		echo "Usage: $0 [set <limit> <cidr[,cidr...]>|disable]"
+		echo "Usage: $0 [set <limit> <cidr[,cidr...]>|disable|stats]"
 		exit 1
 		;;
 esac

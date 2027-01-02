@@ -800,6 +800,19 @@ const methods = {
 		}
 	},
 
+	connlimit_stats: {
+		call: function() {
+			const res = run(`${shellquote(CONNLIMIT_SCRIPT)} stats 2>&1`);
+			const out = trim(res.output);
+			if (res.code != 0)
+				return { ok: false, message: out };
+			const m = match(out, /^([0-9]+) ([0-9]+)$/);
+			if (!m)
+				return { ok: false, message: out == '' ? '未获取到拦截统计' : out };
+			return { ok: true, packets: +m[1], bytes: +m[2] };
+		}
+	},
+
 	get_forward: {
 		call: function() {
 			return read_forward(load_uci());

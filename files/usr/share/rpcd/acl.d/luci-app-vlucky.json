@@ -8,7 +8,7 @@
           "get_records", "set_records",
           "sync", "get_interfaces", "get_log", "lookup_record_id",
           "export_config", "import_config",
-          "get_connlimit", "set_connlimit", "disable_connlimit",
+          "get_connlimit", "set_connlimit", "disable_connlimit", "connlimit_stats",
           "get_forward", "set_forward", "clear_forward",
           "get_wol", "set_wol", "wake"
         ]
@@ -21,7 +21,7 @@
           "get_records", "set_records",
           "sync", "get_interfaces", "get_log", "lookup_record_id",
           "export_config", "import_config",
-          "get_connlimit", "set_connlimit", "disable_connlimit",
+          "get_connlimit", "set_connlimit", "disable_connlimit", "connlimit_stats",
           "get_forward", "set_forward", "clear_forward",
           "get_wol", "set_wol", "wake"
         ]

@@ -10,6 +10,7 @@ const callSet = rpc.declare({
 	reject: true
 });
 const callDisable = rpc.declare({ object: 'vlucky', method: 'disable_connlimit', reject: true });
+const callStats = rpc.declare({ object: 'vlucky', method: 'connlimit_stats', reject: true });
 
 function validCidr(s) {
 	const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\/(\d{1,2})$/.exec(s);
@@ -122,6 +123,38 @@ return view.extend({
 			}).catch((e) => vlk.message(vlk.rpcError(e)));
 		}
 
+		function fmtBytes(n) {
+			n = +n || 0;
+			if (n < 1024)
+				return n + ' B';
+			if (n < 1048576)
+				return (n / 1024).toFixed(2) + ' KB';
+			if (n < 1073741824)
+				return (n / 1048576).toFixed(2) + ' MB';
+			return (n / 1073741824).toFixed(2) + ' GB';
+		}
+
+		function queryStats() {
+			callStats().then((res) => {
+				if (!res || !res.ok) {
+					out.textContent = '查询拦截失败：' + ((res && res.message) || '未知错误');
+					return;
+				}
+				const packets = +res.packets || 0;
+				const bytes = +res.bytes || 0;
+				const lines = [
+					'拦截统计（自防火墙上次重载起）：',
+					'已拦截数据包：' + packets + ' 个',
+					'已拦截流量：' + fmtBytes(bytes) + '（' + bytes + ' 字节）'
+				];
+				if (packets === 0)
+					lines.push('提示：计数为 0 可能是尚未触发拦截，或规则保存、防火墙重载、路由器重启后计数已清零。');
+				out.textContent = lines.join('\n');
+			}).catch((e) => {
+				out.textContent = vlk.rpcError(e);
+			});
+		}
+
 		root.appendChild(vlk.section('当前状态', [
 			status,
 			E('p', { 'class': 'vlk-hint' }, '需要 firewall4 和 kmod-nft-connlimit。仅限制 FORWARD 方向的 UDP 连接；LAN 访问路由器本机不受影响。')
@@ -141,9 +174,10 @@ return view.extend({
 			E('div', { 'class': 'vlk-actions' }, [
 				vlk.button('新增网段', '', () => addRow()),
 				vlk.button('保存并生效', 'cbi-button-action', save),
-				vlk.button('关闭并生效', 'cbi-button-negative', disable)
+				vlk.button('关闭并生效', 'cbi-button-negative', disable),
+				vlk.button('查询拦截', '', queryStats)
 			]),
-			E('p', { 'class': 'vlk-hint' }, '「保存并生效」会先删除原有网段与规则，再按当前填写的内容重新生成并重启防火墙；「关闭并生效」删除规则并重启防火墙。'),
+			E('p', { 'class': 'vlk-hint' }, '「保存并生效」会先删除原有网段与规则，再按当前填写的内容重新生成并重启防火墙；「关闭并生效」删除规则并重启防火墙；「查询拦截」读取规则计数器，显示自防火墙上次重载以来拦截的数据包数与流量（保存规则、重启防火墙或路由器后会清零）。'),
 			out
 		]));
 

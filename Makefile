@@ -2,7 +2,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-vlucky
 PKG_VERSION:=1.0.0
-PKG_RELEASE:=39
+PKG_RELEASE:=40
 PKG_MAINTAINER:=Vlucky
 
 include $(INCLUDE_DIR)/package.mk
